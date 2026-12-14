@@ -1,0 +1,214 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import '../../../core/database/app_database.dart';
+import '../../../core/utils/app_storage.dart';
+import '../../pdf/pdf_engine.dart';
+import '../domain/document.dart';
+import 'thumbnail_service.dart';
+
+enum ImportFailure { notPdf, corrupt, empty, passwordCancelled, tooLarge, io }
+
+class ImportException implements Exception {
+  const ImportException(this.failure, [this.detail]);
+  final ImportFailure failure;
+  final Object? detail;
+
+  @override
+  String toString() => 'ImportException($failure, $detail)';
+}
+
+class ImportResult {
+  const ImportResult(this.documentId, {required this.alreadyInLibrary});
+  final int documentId;
+
+  /// True when a file with the same content was imported before: its
+  /// existing row (and annotations) are reused, nothing is duplicated.
+  final bool alreadyInLibrary;
+}
+
+/// Imports PDFs into private storage, identified by SHA-256 of their bytes.
+///
+/// The source is read once: bytes are written to a temporary file while the
+/// hash is computed, so even very large files are never held in memory.
+class PdfImporter {
+  PdfImporter({
+    required this.db,
+    required this.storage,
+    required this.engine,
+    required this.thumbnails,
+    this.maxBytes = 2 * 1024 * 1024 * 1024,
+  });
+
+  final AppDatabase db;
+  final AppStorage storage;
+  final PdfEngine engine;
+  final ThumbnailService thumbnails;
+
+  /// Hard limit; larger files are rejected before anything is copied.
+  final int maxBytes;
+
+  Future<ImportResult> import({
+    required Stream<List<int>> bytes,
+    required String fileName,
+    int? sizeHint,
+    PasswordPrompt? passwordPrompt,
+  }) async {
+    if (sizeHint != null && sizeHint > maxBytes) {
+      throw const ImportException(ImportFailure.tooLarge);
+    }
+    await storage.ensureDirs();
+    final temp = File(
+      p.join(
+        storage.incomingDir.path,
+        '${DateTime.now().microsecondsSinceEpoch}.part',
+      ),
+    );
+
+    final String hash;
+    final int size;
+    try {
+      (hash, size) = await _copyAndHash(bytes, temp);
+    } on ImportException {
+      await _deleteQuietly(temp);
+      rethrow;
+    } catch (e) {
+      await _deleteQuietly(temp);
+      throw ImportException(ImportFailure.io, e);
+    }
+
+    try {
+      final existing = await db.documentByHash(hash);
+      final target = File(storage.absolute(storage.relativePdfPath(hash)));
+      if (existing != null) {
+        // Same content: reuse the row. Repair the private copy if it went
+        // missing (e.g. cleared app storage but kept the database).
+        if (!await target.exists()) {
+          await temp.rename(target.path);
+        } else {
+          await _deleteQuietly(temp);
+        }
+        return ImportResult(existing.id, alreadyInLibrary: true);
+      }
+
+      if (!await _looksLikePdf(temp)) {
+        throw const ImportException(ImportFailure.notPdf);
+      }
+
+      final info = await _inspect(temp.path, passwordPrompt);
+      await temp.rename(target.path);
+      final id = await db.insertDocument(
+        DocumentsCompanion.insert(
+          contentHash: hash,
+          title: titleFromFileName(fileName),
+          originalName: fileName,
+          filePath: storage.relativePdfPath(hash),
+          fileSize: size,
+          pageCount: info.pageCount,
+          encrypted: Value(info.encrypted),
+          importedAt: DateTime.now(),
+          direction: Value(
+            info.rightToLeft == true
+                ? PageDirection.rtl.index
+                : PageDirection.ltr.index,
+          ),
+        ),
+      );
+      if (!info.encrypted) {
+        // Encrypted files get their thumbnail the first time they are
+        // opened with the password; it is never kept for later.
+        unawaited(thumbnails.ensure(hash, target.path));
+      }
+      return ImportResult(id, alreadyInLibrary: false);
+    } finally {
+      await _deleteQuietly(temp);
+    }
+  }
+
+  Future<(String, int)> _copyAndHash(
+    Stream<List<int>> source,
+    File temp,
+  ) async {
+    final digest = _DigestSink();
+    final hashSink = sha256.startChunkedConversion(digest);
+    final out = temp.openWrite();
+    var size = 0;
+    try {
+      await for (final chunk in source) {
+        size += chunk.length;
+        if (size > maxBytes) {
+          throw const ImportException(ImportFailure.tooLarge);
+        }
+        hashSink.add(chunk);
+        out.add(chunk);
+      }
+    } finally {
+      await out.close();
+    }
+    hashSink.close();
+    if (size == 0) throw const ImportException(ImportFailure.empty);
+    return (digest.value.toString(), size);
+  }
+
+  Future<PdfInfo> _inspect(String path, PasswordPrompt? prompt) async {
+    try {
+      final doc = await engine.open(path, prompt: prompt);
+      try {
+        return await engine.info(doc);
+      } finally {
+        await doc.dispose();
+      }
+    } on PdfOpenException catch (e) {
+      throw switch (e.failure) {
+        PdfOpenFailure.passwordRequired => const ImportException(
+          ImportFailure.passwordCancelled,
+        ),
+        PdfOpenFailure.empty => const ImportException(ImportFailure.empty),
+        _ => ImportException(ImportFailure.corrupt, e),
+      };
+    }
+  }
+
+  /// Checks the `%PDF-` signature in the first KB (some files carry junk
+  /// before it, which PDF readers tolerate).
+  static Future<bool> _looksLikePdf(File f) async {
+    final raf = await f.open();
+    try {
+      final head = await raf.read(1024);
+      final s = String.fromCharCodes(head);
+      return s.contains('%PDF-');
+    } finally {
+      await raf.close();
+    }
+  }
+
+  static Future<void> _deleteQuietly(File f) async {
+    try {
+      if (await f.exists()) await f.delete();
+    } on FileSystemException catch (e) {
+      debugPrint('Could not delete ${f.path}: $e');
+    }
+  }
+}
+
+/// "My Book_v2.pdf" -> "My Book_v2".
+String titleFromFileName(String name) {
+  final base = p.basenameWithoutExtension(name).trim();
+  return base.isEmpty ? name : base;
+}
+
+class _DigestSink implements Sink<Digest> {
+  Digest? _value;
+  Digest get value => _value!;
+
+  @override
+  void add(Digest data) => _value = data;
+
+  @override
+  void close() {}
+}

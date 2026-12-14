@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1000780224091",
+    "project_id": "read-root",
+    "storage_bucket": "read-root.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1000780224091:android:468ea459602691cbb7d17e",
+        "android_client_info": {
+          "package_name": "com.readroot.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1000780224091-trn3gsl92vhoivlu9rfpuj8i2d3ih7bj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.readroot.app",
+            "certificate_hash": "018e8a619afa894a41e83f48036f17c0bcce6934"
+          }
+        },
+        {
+          "client_id": "1000780224091-rccsidhffrhh9i7b6as4034kt13rf6tf.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDhl77OKnFPP_kvyaqDxuVbr0G2MsYmS28"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1000780224091-rccsidhffrhh9i7b6as4034kt13rf6tf.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

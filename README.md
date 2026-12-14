@@ -1,0 +1,320 @@
+# ReadRoot
+
+A PDF reader for Android tablets whose main feature is writing, highlighting and
+drawing on PDF pages with the Samsung S Pen. Primary target: **Galaxy Tab S8+**.
+Works fully offline. Arabic (RTL) UI by default, English available in Settings.
+
+**The original PDF is never modified.** Ink lives in a separate database layer,
+normalised to each page. "Export annotated copy" writes a *new* file that you
+save through the system "Save as" dialog.
+
+---
+
+## Setup
+
+Requirements: Flutter stable **3.44.1** (Dart 3.12.1), Android SDK 36, JDK 17+.
+
+```sh
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs   # Drift code (already committed)
+flutter analyze
+flutter test
+flutter build apk --release                     # universal APK
+flutter build apk --release --split-per-abi     # per-ABI; Tab S8+ uses arm64-v8a
+```
+
+Outputs: `build/app/outputs/flutter-apk/`:
+
+| File | For |
+| --- | --- |
+| `app-release.apk` | any device (all ABIs) |
+| `app-arm64-v8a-release.apk` (~52 MB) | **Galaxy Tab S8+** and other 64-bit ARM devices |
+| `app-armeabi-v7a-release.apk`, `app-x86_64-release.apk` | older ARM / emulators |
+
+> The first build downloads the PDFium binary (`pdfium_dart` build hook,
+> `bblanchon/pdfium-binaries`, chromium/7811), so it needs network access once.
+> Release builds are signed with the Flutter **debug key** (fine for sideloading;
+> configure your own keystore in `android/app/build.gradle.kts` before publishing).
+
+Install on the tablet: `adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
+
+## Packages and licences
+
+| Package | Version | Licence | Why |
+|---|---| --- | --- |
+| [pdfrx](https://pub.dev/packages/pdfrx) (+ pdfrx_engine) | 2.4.8 | MIT | PDF rendering, text, outline, saving (PDFium) |
+| [pdfium_dart](https://pub.dev/packages/pdfium_dart) / pdfium_flutter | 0.2.5 / 0.2.3 | MIT | PDFium FFI bindings (used directly for vector export and `/Direction`) |
+| PDFium (binary) | chromium/7811 | BSD-3-Clause / Apache-2.0 | the PDF engine itself |
+| flutter_riverpod | 3.4.3 | MIT | state management |
+| drift, drift_flutter (+ sqlite3) | 2.35.3 / 0.3.1 | MIT | SQLite persistence and migrations |
+| shared_preferences | 2.5.6 | BSD-3-Clause | light settings |
+| file_picker | 13.3.0 | MIT | system document picker / "Save as" (Storage Access Framework) |
+| crypto | 3.0.8 | BSD-3-Clause | SHA-256 document identity |
+| path_provider, path | 2.1.6 / 1.9.1 | BSD-3-Clause | private storage paths |
+| ffi | 2.2.0 | BSD-3-Clause | native memory for PDFium calls |
+| intl, flutter_localizations | 0.20.2 / SDK | BSD-3-Clause | dates, Arabic/English |
+| google_mlkit_translation (+ commons) | 0.15.1 | MIT (plugin); Google ML Kit SDK under Google's ML Kit terms | on-device English↔Arabic translation |
+| sqlite3 | 3.5.2 | MIT | reads the offline dictionary |
+| google_mlkit_digital_ink_recognition | 0.16.1 | MIT (plugin); Google ML Kit SDK under Google's ML Kit terms | handwriting to text |
+| Princeton WordNet 3.0 (data) | 3.0 | WordNet licence (permissive; notice bundled in the APK) | offline English definitions, examples, synonyms |
+
+Dev: drift_dev, build_runner, flutter_lints (MIT/BSD). The app has no in-app
+licence page (removed on purpose). The notices still ship inside the APK:
+Flutter's generated `assets/flutter_assets/NOTICES.Z` (every transitive
+licence) and `assets/dictionary/WORDNET_LICENSE.txt`.
+
+**Why pdfrx:** actively maintained (2.4.x in 2026), supports Flutter ≥ 3.41,
+MIT licensed, Android-native PDFium with rendering on a background worker,
+sub-region rendering (sharp zoom), structured text with character boxes
+(search), outlines, password handling, and access to the native document handle,
+which makes true vector export possible. Verified by running it in host tests.
+
+**Permissions:** none for storage. Import uses `ACTION_OPEN_DOCUMENT`, export
+uses `ACTION_CREATE_DOCUMENT`.
+
+**Native code:** `MainActivity.kt` hosts one small method channel
+(`readroot/translate`): opening Google Translate's panel (`ACTION_PROCESS_TEXT`,
+which Flutter cannot send; falls back to translate.google.com) and reading back
+its result when it returns one; speaking a word with Android `TextToSpeech`; and
+registering the ML Kit plugins explicitly. `android/app/proguard-rules.pro`
+keeps the ML Kit classes R8 would otherwise strip from release builds (the
+plugin failed to load without it). Everything else is Dart.
+
+## Architecture
+
+```text
+lib/
+  core/            database (Drift schema v2 + migrations), theme, l10n, storage, zoom maths
+  features/
+    annotation/    domain (stroke, codec, history, eraser, lasso geometry) ← no Flutter UI
+                   input (pointer policy, palm rejection), painter, data (repo, write-behind),
+                   presentation (layer, toolbar, tool state)
+    library/       import (SHA-256 identity), documents, thumbnails, library screen
+    pdf/           engine wrapper, budgeted page render cache, page layer, password dialog
+    reader/        page mode (PageView driven by raw Listener), continuous mode, search
+    export/        vector PDF export, JSON backup/restore
+    reading_progress/  tracker (pure, injectable clock), stats, dashboard, reports, history
+    bookmarks/, settings/
+```
+
+The annotation engine (`features/annotation/domain`, `input`, `painter`) does not
+depend on the PDF viewer. It was adapted from the Quran Pen reference app; the
+main change is that every page has its own size, so geometry and layout now
+work from each page's own aspect ratio.
+
+### Coordinates
+
+Every point is stored as `(x, y)` fractions of **its own page** (rotation
+included) plus pressure 0–1; stroke width is a fraction of page width. The
+drawing layer sits inside the zoom transform at exactly the page box size, so
+pointer positions arrive in un-zoomed page coordinates. Hit-testing for eraser and lasso uses
+the metric space `(x, y·h/w)`.
+
+### Gestures
+
+Fingers are decided by a raw `Listener` (swipe / pan / pinch / tap). The
+PageView has `NeverScrollableScrollPhysics` and is driven via
+`ScrollPosition.drag()`, so it keeps native snapping and fling. The movement made before the touch slop is handed over (no
+jump), zoomed pages turn when dragged on past the edge, wobbly vertical pans don't, and the transition
+wrapper keeps the same widget structure in every state. Stylus and mouse never
+navigate. Continuous mode uses the same approach (no `Scrollable`).
+
+### Persistence (SQLite via Drift)
+
+Tables: `documents` (content hash unique, title, private path, page count,
+last page, reading mode, direction, finish-by date), `annotations` (document,
+page, type, colour, width, seq, timestamps, `points_data` BLOB = version byte +
+float32 x/y/pressure triplets), `bookmarks` (unique per document/page),
+`reading_days` (per-day goal snapshot, pages, seconds), `page_reads` (key day +
+document + page), `saved_words` (unique folded form, meaning, note, sentence,
+book/page, review schedule, English definition; kept when a book is deleted).
+Migrations v1 → v2 → v3 → v4 are tested against the real older schemas.
+
+**Dictionary data:** `tool/build_dictionary.py` builds
+`assets/dictionary/wordnet.sqlite.gz` (8 MB; unpacked to app storage on first
+use, ~19 MB) from the official WordNet 3.0 files; the licence ships in the APK as
+`assets/dictionary/WORDNET_LICENSE.txt`.
+Only finished edits are queued (write-behind: 400 ms debounce, coalesced per
+stroke id, one transaction per flush). The queue is flushed on settle after a
+page change, on leaving the reader, and on app pause/hide/detach. Corrupt rows
+are skipped.
+
+### Export
+
+**Vector**: the ink is added to a separate in-memory PDFium copy as real PDF
+path objects. Midpoint-quadratic curves are written as exact cubics, with round
+caps and joins. Highlighters use alpha 0.38 with the Multiply blend mode, one
+path per stroke (so self-overlaps don't darken). Pressure strokes are split into
+runs of constant width. The page's own text stays selectable. Mapping uses
+`FPDF_DeviceToPage`, so `/Rotate` and box offsets are handled. Tests render the
+exported copy and check the ink pixels are where they were drawn, including on a
+rotated page.
+
+## Features
+
+- **Library:** SAF import (one or several files), private copy, SHA-256 identity
+  (re-import reopens the existing ink), cached first-page thumbnails, title /
+  page count / last opened / progress, sort (recent, title, progress), search,
+  rename, delete with confirmation, finish-by date. Errors handled: not a PDF,
+  corrupt file, password-protected (asked each time, never stored; wrong
+  password re-prompts), files over 200 MB (asks first), over 2 GB (refused),
+  zero pages.
+- **Reader:** page mode (LTR/RTL per document, defaulting from the PDF's
+  `/Direction`) and continuous mode. Pinch and double-tap zoom, fit page / fit
+  width, full screen, page indicator ("5 من 7"), go to page, contents (PDF
+  outline), bookmarks, page thumbnail strip, last position remembered, keyboard
+  arrows / PageUp / PageDown. "Book" or "slide" page turn. Text search with
+  highlights and next/previous; scanned PDFs show a "no searchable text" message.
+  Pages render lazily at the size needed (bucketed), neighbours are pre-rendered,
+  a sharp region render appears once zoom settles, and the bitmap cache has a hard
+  192 MB budget. Mixed page sizes and orientations work.
+- **S Pen:** pen (pressure, smoothing), highlighter, partial and whole-stroke
+  eraser, temporary marker (تحديد حر: N s, fades, never saved, not in undo),
+  lasso (move, proportional resize, delete). Undo/redo per page, clear page
+  (undoable), show/hide ink, colours, thickness. The eraser end and the side
+  button erase. Hover ring for the eraser/highlighter. Palm rejection: finger
+  input is ignored while the pen is down or hovering, and for 700 ms after;
+  `PointerCancel` discards the stroke. Finger drawing is optional and off by
+  default; two fingers still zoom.
+- **Reading goals:** pages/day goal (1, 2, 5, 10, 20 or custom), page counted
+  after 20 s of active visibility (configurable), once per day per document,
+  time capped per visit and split at midnight. Dashboard (ring, remaining,
+  streak, longest, totals, month calendar), reports (day/week/month, chart or
+  table), history by date with pages per book, per-book finish-by plan.
+- **Export:** annotated PDF copy (vector), JSON backup and restore (merge by
+  stroke id; warns if the backup is from another file).
+- **Words: tap → translate, define, pronounce, save.** With the "Save a
+  word" tool, tap any word (S Pen or finger). A card shows:
+  - the **Arabic translation**, made on the device by Google ML Kit (one-time
+    ~30 MB language pack, offered on first use; then offline);
+  - **English definitions** from the bundled WordNet 3.0 dictionary
+    (117,000 meanings, offline): grouped by part of speech, most common
+    first, with examples and synonyms;
+  - the **base form** ("running" → run, "went" → go, "studies" → study);
+  - 🔊 **pronunciation** with the device's text-to-speech voice;
+  - the **sentence from the book**, with "Translate sentence";
+  - ☆ **Save**: keeps the word with its translation, definition, sentence,
+    book and page.
+  Saved words (and their inflected forms) are underlined in your books. "My
+  words": search (words, meanings, definitions), due filter, open the page,
+  edit/delete, flashcard review with spaced repetition (Again / Knew it /
+  Easy; the back shows meaning and definition), CSV export (Excel/Anki).
+  Google Translate remains available from the card for a second opinion.
+  Scanned pages have no text: type the word instead.
+- **Rainbow temporary marker:** a rainbow swatch for تحديد حر; the colours
+  flow along the stroke, which still fades away and is never saved.
+- Light/dark themes, Arabic RTL and English; by default the app follows the
+  device language (Arabic on an Arabic device, English otherwise), with a
+  manual choice in Settings.
+
+## Friends' nudge notifications
+
+When a friend sends a nudge or a cheer, the recipient gets a push
+notification even when the app is closed. While the app is open it shows its
+own in-app message instead, so nothing appears twice.
+
+```text
+app (sender)    writes nudges/{from_to}             (rules: friends only, 6 h cooldown)
+pushNudge       Cloud Function, on that write       (functions/index.js)
+                reads profiles/{to}/devices/*       (token + language per device)
+                sends via FCM, removes dead tokens
+app (recipient) Android shows it on the "nudges" channel; a tap opens Friends
+```
+
+- **Device side:** `lib/features/friends/data/nudge_push.dart` keeps this
+  device's FCM token in `profiles/{uid}/devices/{sha256(token)}` while the
+  reader is signed in, has set up Friends and has notifications on (the
+  switch in Friends → Privacy, stored as `notify` on the profile). The
+  permission prompt (Android 13+) appears on the Friends screen, never at
+  app start. Signing out removes the device and deletes its token.
+- **Server side:** `functions/` (Node 22). It needs the Firebase project on
+  the **Blaze** plan, which Cloud Functions require. A nudge costs one
+  function call and a few reads, well within the free monthly allowance.
+
+Deploy (rules and function together; the app's new `notify` and `devices`
+writes are refused by the old rules):
+
+```sh
+cd functions && npm install && npm test && cd ..
+firebase deploy --only functions,firestore:rules --project read-root
+```
+
+The function runs in `us-central1` by default. If the Firestore database is
+in another location, set `region` on `onDocumentWritten` in
+`functions/index.js` to match it. Logs: `npm run logs` in `functions/`.
+
+## Tests
+
+`flutter test` runs **169 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
+
+- annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
+  eraser, lasso select/transform, zoom maths;
+- pointer policy (stylus vs touch, palm grace, hover, pressure normalisation);
+- persistence: round-trip, restart from a database file, write-behind
+  coalescing and retry, corrupt rows, **v1→v2 migration**;
+- library (real PDFium): SHA-256 identity, re-import, rename, delete, RTL
+  metadata, corrupt / not-PDF / empty / zero-page / too large, **real
+  RC4-encrypted PDFs** (wrong then right password; cancel);
+- vector export rendered back with PDFium, including a rotated page;
+- search (Arabic folding, real-PDF hits, scanned-PDF message), JSON backup,
+  render cache budget, continuous layout with mixed page sizes;
+- **reader widget tests with real pointer events** on a real 3-page PDF of
+  mixed sizes: stylus writes without turning, LTR and RTL swipes, palm swipe
+  ignored while the pen is down, pinch-zoom-then-write, rotation, continuous
+  mode (write on scrolled pages, finger scroll, stylus never scrolls), mode
+  switching, write → close → reopen, lasso, eraser end and side button,
+  pointer-cancel, finger-drawing mode, temporary marker timing, reading
+  progress, phone width, every toolbar control;
+- dictionary on the real WordNet data: lookups, base forms (regular,
+  irregular, -ied/-ier), part-of-speech order, synonyms, speed;
+- word card in the reader: pen and finger taps, translation, definitions,
+  saving both meanings, pronunciation, first-use pack download, the edit
+  sheet; v3 → v4 migration (definition column);
+- saved words: word picking (English, Arabic with diacritics, joiners,
+  finger slack), sentences across line breaks, whole-word underlining, spaced
+  repetition, repository dedupe, CSV quoting, v2 → v3 migration, picking from
+  a real PDF, and reader tests (pen tap, finger tap, save, underline); rainbow
+  marker; device-language selection;
+- reading progress (dwell, rapid swipes, duplicates, background, covered
+  screens, midnight split, timezone change, DST, streaks, weekly/monthly
+  reports, goal snapshots, per-book plan);
+- every non-reader screen in Arabic and English, light and dark, tablet and
+  phone width (layout overflows fail).
+
+The manual checklist for the physical device is in
+[`docs/MANUAL_TEST_CHECKLIST.md`](docs/MANUAL_TEST_CHECKLIST.md).
+
+## Known limitations
+
+- **Not yet tested on a physical Galaxy Tab S8+.** Pen behaviour is verified
+  with synthetic pointer events in tests. The release build was also run on an
+  Android 15 Pixel Tablet emulator: SAF import, PDFium rendering, ink drawn with
+  injected stylus events (`adb shell input stylus`), finger page turn, then
+  force-stop, relaunch, ink and last page restored, and the original file's
+  SHA-256 unchanged. The emulator has no real S Pen. Pressure curves, hover, the side button and palm
+  rejection must be confirmed on the device (see the checklist).
+- **Palm rejection is best effort.** Android rejects most palms itself; the app
+  adds a grace period around pen activity. No software can guarantee it.
+- **Text search** depends on the PDF's text layer. Arabic extraction quality
+  depends on the PDF's font encoding (some Arabic PDFs extract presentation
+  forms or reversed text, which then won't match). Scanned PDFs have no text
+  (the app says so).
+- **Encrypted PDFs:** the password is asked every time the file is opened and
+  kept in memory only while it is open, so that export can reopen it. Exporting
+  an encrypted file writes a copy without its encryption, because PDFium cannot
+  re-encrypt. The thumbnail is generated the first time the file is opened.
+- **Forms and PDF annotations** already in the file are displayed but not
+  editable; ReadRoot's ink is a separate layer.
+- Undo history is per page and lasts for the session (ink itself is saved).
+- **Translation** is machine translation (ML Kit): good for single words and
+  short sentences, one meaning per word; the English definitions give the
+  nuances. The Arabic pack needs internet once. Pronunciation needs a
+  text-to-speech voice for the language (Samsung and Google engines include
+  English). The dictionary is English-only (WordNet); Arabic words get a
+  translation but no definitions. Word picking needs a text layer; Arabic PDFs whose fonts extract
+  as presentation forms may yield odd words (type the word instead).
+- Exported highlighter colours can look slightly different in other viewers
+  (blend-mode support varies).
+- Release APKs are signed with the debug key.
+- The top bar and toolbar float over the page (tap the page to hide them, or
+  use full screen); the page is not shrunk to fit between them.

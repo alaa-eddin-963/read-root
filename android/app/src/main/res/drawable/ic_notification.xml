@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon for notifications: an open book, white on transparent
+     (Android tints it; a full-colour launcher icon would show as a blob). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,6.5C10.3,5.2 7.9,4.5 5.5,4.5C4.3,4.5 3.1,4.7 2,5.1V19.6C3.1,19.2 4.3,19 5.5,19C7.9,19 10.3,19.7 12,21C13.7,19.7 16.1,19 18.5,19C19.7,19 20.9,19.2 22,19.6V5.1C20.9,4.7 19.7,4.5 18.5,4.5C16.1,4.5 13.7,5.2 12,6.5ZM11,18.2C9.4,17.4 7.5,17 5.5,17C4.9,17 4.4,17 4,17.1V6.7C4.5,6.6 5,6.5 5.5,6.5C7.5,6.5 9.5,7.1 11,8.1V18.2ZM20,17.1C19.6,17 19.1,17 18.5,17C16.5,17 14.6,17.4 13,18.2V8.1C14.5,7.1 16.5,6.5 18.5,6.5C19,6.5 19.5,6.6 20,6.7V17.1Z" />
+</vector>

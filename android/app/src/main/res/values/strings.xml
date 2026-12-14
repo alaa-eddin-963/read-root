@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notification channel for friends' nudges and cheers (Android settings). -->
+    <string name="nudge_channel_name">Friends\' reminders</string>
+    <string name="nudge_channel_description">When a friend reminds you to read or cheers your reading.</string>
+</resources>

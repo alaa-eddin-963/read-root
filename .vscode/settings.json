@@ -1,0 +1,14 @@
+{
+  // This is a Flutter project. The Java/Kotlin/Gradle extensions would import
+  // android/ as a Gradle project, keep build files open and make
+  // `flutter build` fail on Windows ("Couldn't delete ... R.jar").
+  "java.import.gradle.enabled": false,
+  "java.import.maven.enabled": false,
+  "java.autobuild.enabled": false,
+  "gradle.autoDetect": "off",
+  "kotlin.languageServer.enabled": false,
+  "files.watcherExclude": {
+    "**/build/**": true,
+    "**/.dart_tool/**": true
+  }
+}

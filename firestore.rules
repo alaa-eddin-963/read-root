@@ -1,0 +1,295 @@
+rules_version = '2';
+
+// ReadRoot cloud backup and reading friends. Each signed-in user can read
+// and write only their own backup; friends can read only each other's
+// reading summary; everything else is closed.
+//
+//   users/{uid}/backup/current     the pointer to the latest backup
+//   users/{uid}/chunks/{gen}_{i}   pieces of the backup file (≤ 1 MiB each)
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid}/backup/current {
+      allow read, delete: if isOwner(uid);
+      allow write: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(
+             ['generation', 'chunks', 'size', 'hash', 'createdAt'])
+        && request.resource.data.generation is string
+        && request.resource.data.chunks is int
+        && request.resource.data.chunks <= 1000
+        && request.resource.data.size is int
+        && request.resource.data.hash is string;
+    }
+
+    match /users/{uid}/chunks/{chunk} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['data'])
+        && request.resource.data.data is bytes
+        && request.resource.data.data.size() <= 1000000;
+    }
+
+    // ------------------------------------------------------------------
+    // Reading friends.
+    //
+    //   profiles/{uid}         the reader's own friends settings
+    //   profiles/{uid}/devices/{id}  push tokens for nudge notifications
+    //   codes/{code}           invite code -> {uid, name}
+    //   friendships/{a_b}      one per pair, a < b; pending until accepted
+    //   summaries/{uid}        what accepted friends see
+    //   nudges/{from_to}       a reminder or a cheer, one per direction
+    //   challenges/{id}        shared "N pages a day for D days"
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The friendship document id for two readers, whoever asked first.
+    function pair(a, b) {
+      return a < b ? a + '_' + b : b + '_' + a;
+    }
+
+    function isName(n) {
+      return n is string && n.size() > 0 && n.size() <= 40;
+    }
+
+    function friendship(a, b) {
+      return /databases/$(database)/documents/friendships/$(pair(a, b));
+    }
+
+    function areFriends(other) {
+      return signedIn()
+        && exists(friendship(request.auth.uid, other))
+        && get(friendship(request.auth.uid, other)).data.status == 'accepted';
+    }
+
+    match /profiles/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow write: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(
+             ['name', 'code', 'sharing', 'shareBooks', 'notify'])
+        && isName(request.resource.data.name)
+        && request.resource.data.code is string
+        && request.resource.data.sharing is bool
+        && request.resource.data.shareBooks is bool
+        // Absent in profiles written before notifications existed.
+        && (!('notify' in request.resource.data)
+            || request.resource.data.notify is bool);
+    }
+
+    // One document per device that gets this reader's nudge notifications,
+    // keyed by sha256(token). Only the owner; the pushNudge function reads
+    // them with admin rights.
+    match /profiles/{uid}/devices/{device} {
+      allow read, delete: if isOwner(uid);
+      allow write: if isOwner(uid)
+        && device.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasOnly(['token', 'lang', 'updatedAt'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 0
+        && request.resource.data.token.size() <= 4096
+        && request.resource.data.lang in ['ar', 'en']
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Looked up one code at a time; never listed, so codes cannot be
+    // collected. A code belongs to whoever wrote it first.
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && code.matches('^[A-HJKMNP-Z2-9]{8}$')
+        && request.resource.data.keys().hasOnly(['uid', 'name'])
+        && request.resource.data.uid == request.auth.uid
+        && isName(request.resource.data.name);
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'name'])
+        && request.resource.data.uid == request.auth.uid
+        && isName(request.resource.data.name);
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /friendships/{id} {
+      allow read, delete: if signedIn()
+        && request.auth.uid in resource.data.members;
+
+      // A request: made by one member, with the other's current invite
+      // code, under the pair's own id.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['members', 'requester', 'status', 'names', 'via', 'createdAt'])
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] == request.auth.uid
+        && request.resource.data.members[1] != request.auth.uid
+        && id == pair(request.resource.data.members[0],
+                      request.resource.data.members[1])
+        && request.resource.data.requester == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.names.keys().hasOnly(
+             [request.auth.uid, request.resource.data.members[1]])
+        && isName(request.resource.data.names[request.auth.uid])
+        && request.resource.data.via is string
+        && get(/databases/$(database)/documents/codes/$(request.resource.data.via))
+             .data.uid == request.resource.data.members[1];
+
+      // Accepting: only the other member, only status and their own name.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && resource.data.requester != request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'names'])
+        && request.resource.data.names.keys()
+             .hasOnly([resource.data.requester, request.auth.uid])
+        && request.resource.data.names[resource.data.requester]
+             == resource.data.names[resource.data.requester]
+        && isName(request.resource.data.names[request.auth.uid]);
+    }
+
+    match /summaries/{uid} {
+      allow read: if isOwner(uid) || areFriends(uid);
+      allow delete: if isOwner(uid);
+      allow write: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(
+             ['name', 'day', 'todayPages', 'goalPages', 'streak',
+              'longestStreak', 'books', 'updatedAt'])
+        && isName(request.resource.data.name)
+        && request.resource.data.day is string
+        && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.todayPages is int
+        && request.resource.data.todayPages >= 0
+        && request.resource.data.goalPages is int
+        && request.resource.data.goalPages >= 0
+        && request.resource.data.streak is int
+        && request.resource.data.longestStreak is int
+        && request.resource.data.books is list
+        && request.resource.data.books.size() <= 5
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Nudges: one document per sender and recipient, rewritten for each
+    // nudge. Only accepted friends, and at most once every 6 hours.
+    function isNudge(id) {
+      return request.resource.data.keys().hasOnly(
+               ['from', 'to', 'fromName', 'kind', 'sentAt', 'seen'])
+        && request.resource.data.from == request.auth.uid
+        && id == request.auth.uid + '_' + request.resource.data.to
+        && request.resource.data.kind in ['nudge', 'cheer']
+        && isName(request.resource.data.fromName)
+        && request.resource.data.sentAt == request.time
+        && request.resource.data.seen == false
+        && areFriends(request.resource.data.to);
+    }
+
+    match /nudges/{id} {
+      allow read, delete: if signedIn()
+        && (resource.data.from == request.auth.uid
+            || resource.data.to == request.auth.uid);
+
+      allow create: if signedIn() && isNudge(id);
+
+      // The sender, again, once the cooldown has passed.
+      allow update: if signedIn()
+        && resource.data.from == request.auth.uid
+        && request.time > resource.data.sentAt + duration.value(6, 'h')
+        && isNudge(id);
+
+      // The recipient, marking it seen; nothing else changes.
+      allow update: if signedIn()
+        && resource.data.to == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['seen'])
+        && request.resource.data.seen == true;
+    }
+
+    // Shared challenges: "N pages a day for D days, together". The creator
+    // invites up to four accepted friends; everyone writes only their own
+    // pages.
+    function friendsWithAll(m) {
+      return (m.size() < 2 || areFriends(m[1]))
+        && (m.size() < 3 || areFriends(m[2]))
+        && (m.size() < 4 || areFriends(m[3]))
+        && (m.size() < 5 || areFriends(m[4]));
+    }
+
+    function onlyMe(before, after) {
+      return after.diff(before).affectedKeys().hasOnly([request.auth.uid]);
+    }
+
+    match /challenges/{id} {
+      allow read: if signedIn()
+        && request.auth.uid in resource.data.members;
+
+      // The creator ends it for everyone; the last member out cleans up.
+      allow delete: if signedIn()
+        && (resource.data.creator == request.auth.uid
+            || resource.data.members.hasOnly([request.auth.uid]));
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['creator', 'goalPages', 'startDay', 'days', 'members',
+              'joined', 'names', 'progress', 'createdAt'])
+        && request.resource.data.creator == request.auth.uid
+        && request.resource.data.goalPages is int
+        && request.resource.data.goalPages >= 1
+        && request.resource.data.goalPages <= 999
+        && request.resource.data.days in [3, 7, 14, 30]
+        && request.resource.data.startDay is string
+        && request.resource.data.startDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.members is list
+        && request.resource.data.members.size() >= 2
+        && request.resource.data.members.size() <= 5
+        && request.resource.data.members[0] == request.auth.uid
+        && request.resource.data.members.toSet().size()
+             == request.resource.data.members.size()
+        && request.resource.data.joined == [request.auth.uid]
+        && request.resource.data.names.keys()
+             .hasOnly(request.resource.data.members)
+        && isName(request.resource.data.names[request.auth.uid])
+        && request.resource.data.progress.size() == 0
+        && request.resource.data.createdAt == request.time
+        && friendsWithAll(request.resource.data.members);
+
+      // Joining: an invited member adds themselves (and their name).
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && !(request.auth.uid in resource.data.joined)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['joined', 'names'])
+        && request.resource.data.joined.toSet()
+             == resource.data.joined.toSet().union([request.auth.uid].toSet())
+        && onlyMe(resource.data.names, request.resource.data.names)
+        && isName(request.resource.data.names[request.auth.uid]);
+
+      // Progress: a member who joined writes only their own pages.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.joined
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['progress'])
+        && onlyMe(resource.data.progress, request.resource.data.progress)
+        && request.resource.data.progress[request.auth.uid] is map
+        && request.resource.data.progress[request.auth.uid].size() <= 30;
+
+      // Declining or leaving: a member takes out only themselves.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['members', 'joined', 'names', 'progress'])
+        && request.resource.data.members.toSet()
+             == resource.data.members.toSet().difference([request.auth.uid].toSet())
+        && request.resource.data.joined.toSet()
+             == resource.data.joined.toSet().difference([request.auth.uid].toSet())
+        && !(request.auth.uid in request.resource.data.names)
+        && onlyMe(resource.data.names, request.resource.data.names)
+        && !(request.auth.uid in request.resource.data.progress)
+        && onlyMe(resource.data.progress, request.resource.data.progress);
+    }
+
+    // Anything else (other users, other paths): denied.
+  }
+}
