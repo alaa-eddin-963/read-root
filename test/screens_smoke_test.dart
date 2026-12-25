@@ -103,6 +103,13 @@ void main() {
       }
       await study.saveSummary(id, 'ملخص طويل يكتبه القارئ من ذاكرته');
       await study.setFinished(id, true);
+      final c = await db.insertCollection(
+        CollectionsCompanion.insert(
+          name: 'مجموعة باسم طويل للاختبار',
+          createdAt: DateTime(2026),
+        ),
+      );
+      await db.addToCollection(c, id);
       for (var d = 0; d < 12; d++) {
         final day = addDays(today, -d);
         for (var p = 0; p < (d * 3) % 13; p++) {
@@ -176,10 +183,18 @@ void main() {
           size: size,
         );
         expect(find.textContaining('كتاب تجريبي'), findsOneWidget);
+        // Marked as finished: shown instead of the page.
         expect(
-          find.text(lang == 'ar' ? '42 من 120' : '42 of 120'),
+          find.descendant(
+            of: find.byType(DocumentCard),
+            matching: find.text(lang == 'ar' ? 'منتهٍ' : 'Finished'),
+          ),
           findsOneWidget,
         );
+        // The options menu fits, or scrolls.
+        await tester.tap(find.byIcon(Icons.more_vert).first);
+        await settle(tester);
+        expect(find.text(lang == 'ar' ? 'المجموعات' : 'Collections'), findsOne);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 1));
       });

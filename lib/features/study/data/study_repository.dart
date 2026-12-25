@@ -74,6 +74,10 @@ class StudyRepository {
   Stream<BookReviewRow?> watchReview(int documentId) =>
       _db.watchBookReview(documentId);
 
+  Stream<Set<int>> watchFinished() => _db.watchFinishedBooks().map(
+    (rows) => {for (final r in rows) r.documentId},
+  );
+
   Future<BookReviewRow?> review(int documentId) => _db.bookReview(documentId);
 
   Future<void> saveSummary(int documentId, String summary) =>
@@ -123,6 +127,11 @@ final dueStudyCardsProvider = Provider<List<StudyCard>>((ref) {
     return byDay != 0 ? byDay : a.id.compareTo(b.id);
   });
 });
+
+/// Ids of the books marked as finished.
+final finishedBooksProvider = StreamProvider<Set<int>>(
+  (ref) => ref.watch(studyRepositoryProvider).watchFinished(),
+);
 
 final bookReviewProvider = StreamProvider.family<BookReviewRow?, int>(
   (ref, documentId) =>
