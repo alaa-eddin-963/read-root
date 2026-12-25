@@ -30,6 +30,8 @@ import '../../reading_progress/data/reading_providers.dart';
 import '../../reading_progress/domain/reading_tracker.dart';
 import '../../settings/data/app_settings.dart';
 import '../../settings/presentation/settings_screen.dart';
+import '../../study/data/study_repository.dart';
+import '../../study/presentation/book_review_screen.dart';
 import '../../dictionary/data/dictionary.dart';
 import '../../dictionary/presentation/word_card.dart';
 import '../../vocabulary/domain/word_finder.dart';
@@ -98,6 +100,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   bool _searching = false;
   bool _fullscreen = false;
   bool _goalToast = false;
+  bool _reviewOffered = false;
   Size _viewport = Size.zero;
 
   @override
@@ -151,6 +154,42 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _persistPage(index);
     _writeBehind.flush();
     _zoomControllers.removeWhere((p, _) => (p - index).abs() > 1);
+    if (index == _pageCount - 1) unawaited(_offerReview());
+  }
+
+  /// On reaching the end of a book that was really read, offers once to
+  /// look back at it.
+  Future<void> _offerReview() async {
+    if (_reviewOffered) return;
+    _reviewOffered = true;
+    final offer = await ref
+        .read(studyRepositoryProvider)
+        .shouldOfferReview(_doc.id, _pageCount);
+    if (!offer) {
+      _reviewOffered = false; // asked again after more reading
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 8),
+        persist: false, // it covers the pen toolbar
+        content: Text(
+          context.t(
+            'وصلت إلى نهاية الكتاب. راجعه الآن لتتذكره.',
+            'You reached the end. Look back now to remember it.',
+          ),
+        ),
+        action: SnackBarAction(
+          label: context.t('راجع الكتاب', 'Review book'),
+          onPressed: () {
+            if (!mounted) return;
+            ref.read(studyRepositoryProvider).setFinished(_doc.id, true);
+            _openStudy();
+          },
+        ),
+      ),
+    );
   }
 
   void _persistPage(int index) {
@@ -330,6 +369,17 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     ).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
   );
 
+  Future<void> _openStudy() async {
+    final page = await _cover(
+      () => Navigator.of(context).push(
+        MaterialPageRoute<int>(
+          builder: (_) => BookReviewScreen(document: _doc, pdf: widget.pdf),
+        ),
+      ),
+    );
+    if (mounted) _goTo(page);
+  }
+
   void _openSearch() {
     setState(() {
       _searching = true;
@@ -472,6 +522,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                         onPrev: () => _step(-1),
                         onNext: () => _step(1),
                         onSettings: _openSettings,
+                        onStudy: _openStudy,
                         onExportPdf: () => exportAnnotatedPdf(
                           context,
                           ref,
@@ -597,13 +648,15 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       updatedAt: now,
     );
     _picked.value = (page: page, rects: pick.rects);
-    await _cover(() => showNoteSheet(context, note, isNew: true));
+    await _cover(
+      () => showNoteSheet(context, note, isNew: true, bookTitle: _doc.title),
+    );
     if (mounted) _picked.value = null;
   }
 
   Future<void> _openNote(Note note) async {
     _noteTapAt = DateTime.now();
-    await _cover(() => showNoteSheet(context, note));
+    await _cover(() => showNoteSheet(context, note, bookTitle: _doc.title));
   }
 
   /// Reads the lasso-selected handwriting as text; "Look up" opens the word

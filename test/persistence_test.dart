@@ -250,7 +250,7 @@ void main() {
     },
   );
 
-  test('upgrading a version-1 database (v1 → … → v5) keeps documents, ink '
+  test('upgrading a version-1 database (v1 → … → v6) keeps documents, ink '
       'and bookmarks and adds the newer tables', () async {
     final blob = StrokeCodec.encode(const [StrokePoint(0.25, 0.5, 0.7)]);
     final upgraded = AppDatabase(
@@ -329,7 +329,22 @@ void main() {
       ),
     );
     expect(await upgraded.notesForDocument(1), hasLength(1));
+    // v6: study cards and book reviews.
+    await upgraded.insertStudyCard(
+      StudyCardsCompanion.insert(
+        question: 'q',
+        answer: 'a',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        dueDay: '2026-10-30',
+      ),
+    );
+    expect(await upgraded.watchStudyCards().first, hasLength(1));
+    await upgraded.upsertBookReview(
+      const BookReviewsCompanion(documentId: Value(1), summary: Value('s')),
+    );
+    expect((await upgraded.bookReview(1))!.summary, 's');
     final v = await upgraded.customSelect('PRAGMA user_version').getSingle();
-    expect(v.data.values.first, 5);
+    expect(v.data.values.first, 6);
   });
 }

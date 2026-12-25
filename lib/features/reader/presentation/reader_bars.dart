@@ -73,6 +73,7 @@ class ReaderTopBar extends ConsumerWidget {
     required this.onPrev,
     required this.onNext,
     required this.onSettings,
+    required this.onStudy,
     required this.onExportPdf,
     required this.onExportJson,
     required this.onRestoreJson,
@@ -85,7 +86,7 @@ class ReaderTopBar extends ConsumerWidget {
   final bool thumbnailsOpen;
   final VoidCallback onGoTo, onSearch, onContents, onDisplay, onThumbnails;
   final VoidCallback onFit, onFullscreen, onPrev, onNext, onSettings;
-  final VoidCallback onExportPdf, onExportJson, onRestoreJson;
+  final VoidCallback onStudy, onExportPdf, onExportJson, onRestoreJson;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -217,6 +218,13 @@ class ReaderTopBar extends ConsumerWidget {
                 ),
                 const PopupMenuDivider(),
               ],
+              _item(
+                context,
+                Icons.school_outlined,
+                context.t('دراسة هذا الكتاب', 'Study this book'),
+                onStudy,
+              ),
+              const PopupMenuDivider(),
               _item(
                 context,
                 Icons.picture_as_pdf_outlined,

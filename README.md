@@ -86,7 +86,7 @@ plugin failed to load without it). Everything else is Dart.
 
 ```text
 lib/
-  core/            database (Drift schema v2 + migrations), theme, l10n, storage, zoom maths
+  core/            database (Drift schema v6 + migrations), theme, l10n, storage, zoom maths
   features/
     annotation/    domain (stroke, codec, history, eraser, lasso geometry) ← no Flutter UI
                    input (pointer policy, palm rejection), painter, data (repo, write-behind),
@@ -96,6 +96,7 @@ lib/
     reader/        page mode (PageView driven by raw Listener), continuous mode, search
     export/        vector PDF export, JSON backup/restore
     reading_progress/  tracker (pure, injectable clock), stats, dashboard, reports, history
+    study/         study cards, finished-book review, card review session
     bookmarks/, settings/
 ```
 
@@ -129,8 +130,11 @@ page, type, colour, width, seq, timestamps, `points_data` BLOB = version byte +
 float32 x/y/pressure triplets), `bookmarks` (unique per document/page),
 `reading_days` (per-day goal snapshot, pages, seconds), `page_reads` (key day +
 document + page), `saved_words` (unique folded form, meaning, note, sentence,
-book/page, review schedule, English definition; kept when a book is deleted).
-Migrations v1 → v2 → v3 → v4 are tested against the real older schemas.
+book/page, review schedule, English definition; kept when a book is deleted),
+`notes`, `study_cards` (question, answer, book/page, review schedule; kept when a
+book is deleted), `book_reviews` (summary and finished date per book; deleted
+with it).
+Migrations are tested from the real older schemas (v1, v2, v3) to v6.
 
 **Dictionary data:** `tool/build_dictionary.py` builds
 `assets/dictionary/wordnet.sqlite.gz` (8 MB; unpacked to app storage on first
@@ -204,6 +208,14 @@ rotated page.
   Easy; the back shows meaning and definition), CSV export (Excel/Anki).
   Google Translate remains available from the card for a second opinion.
   Scanned pages have no text: type the word instead.
+- **Study:** "Study this book" (reader menu, library menu, or the offer on
+  reaching the last page of a book that was really read) shows a summary to
+  write from memory and the book's highlighted sentences, notes and saved words.
+  A highlight or note becomes a study card: a question you write, or the
+  sentence with hidden words. Cards come back after 1 day, 3 days, about a week
+  and so on; forgotten ones sooner. The library's Study button shows how many
+  are due. All offline, and part of the backups. Highlights on scanned pages
+  have no text and are not listed.
 - **Rainbow temporary marker:** a rainbow swatch for تحديد حر; the colours
   flow along the stroke, which still fades away and is never saved.
 - Light/dark themes, Arabic RTL and English; by default the app follows the
@@ -248,7 +260,7 @@ in another location, set `region` on `onDocumentWritten` in
 
 ## Tests
 
-`flutter test` runs **169 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
+`flutter test` runs **308 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
 
 - annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
   eraser, lasso select/transform, zoom maths;
@@ -281,6 +293,9 @@ in another location, set `region` on `onDocumentWritten` in
 - reading progress (dwell, rapid swipes, duplicates, background, covered
   screens, midnight split, timezone change, DST, streaks, weekly/monthly
   reports, goal snapshots, per-book plan);
+- study: hidden words (English, Arabic), text under highlights, card schedule,
+  what survives deleting a book, backup and restore, the finished-book screen on
+  a real PDF, and the ways into it from the reader;
 - every non-reader screen in Arabic and English, light and dark, tablet and
   phone width (layout overflows fail).
 

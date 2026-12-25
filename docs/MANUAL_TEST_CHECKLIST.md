@@ -157,7 +157,26 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
 - [ ] Notes survive closing and reopening the app; deleting the book deletes
       its notes; the account backup/restore keeps them.
 
-## 7c. Friends' nudge notifications
+## 7c. Study
+
+- [ ] Highlight a few sentences (snapped and freehand; English and Arabic),
+      then More → Study this book: each sentence appears once, complete and in
+      the right order.
+- [ ] Make a card with a question, and one with Hide words (Arabic words are
+      in the right order and easy to tap).
+- [ ] The keyboard does not cover the question or the Save button.
+- [ ] A note's card button makes a card from its sentence.
+- [ ] Tapping a page number returns the reader to that page.
+- [ ] Read a short book to its last page: the review is offered once; it is not
+      offered after only jumping to the end.
+- [ ] The summary is still there after closing the app right after typing.
+- [ ] Library → Study: the badge matches the due cards; review, edit, delete.
+- [ ] The next day, cards marked "Knew it" are due again.
+- [ ] Deleting the book keeps its cards; the backup/restore keeps cards and
+      summary.
+- [ ] A password-protected book asks for its password to show highlights.
+
+## 7d. Friends' nudge notifications
 
 Two devices (or the tablet and a phone) signed in to two accounts that are
 friends. The `pushNudge` function and the rules are deployed.

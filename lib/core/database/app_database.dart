@@ -160,6 +160,42 @@ class Notes extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// A question and answer made while studying a book, reviewed with the same
+/// spaced repetition as [SavedWords]. Like those, not tied to [Documents] by
+/// a foreign key: deleting a book keeps what was learned. Added in schema v6.
+@DataClassName('StudyCardRow')
+class StudyCards extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get question => text()();
+  TextColumn get answer => text()();
+  IntColumn get documentId => integer().nullable()();
+  TextColumn get documentTitle => text().withDefault(const Constant(''))();
+  IntColumn get pageIndex => integer().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  /// Next review day (`yyyy-MM-dd`).
+  TextColumn get dueDay => text()();
+  IntColumn get intervalDays => integer().withDefault(const Constant(0))();
+  RealColumn get ease => real().withDefault(const Constant(2.5))();
+  IntColumn get reviews => integer().withDefault(const Constant(0))();
+  IntColumn get lapses => integer().withDefault(const Constant(0))();
+}
+
+/// What the reader wrote when finishing a book. Added in schema v6.
+@DataClassName('BookReviewRow')
+class BookReviews extends Table {
+  IntColumn get documentId =>
+      integer().references(Documents, #id, onDelete: KeyAction.cascade)();
+  TextColumn get summary => text().withDefault(const Constant(''))();
+
+  /// When the book was marked as finished; null while still reading.
+  DateTimeColumn get finishedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {documentId};
+}
+
 @DriftDatabase(
   tables: [
     Documents,
@@ -169,6 +205,8 @@ class Notes extends Table {
     PageReads,
     SavedWords,
     Notes,
+    StudyCards,
+    BookReviews,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -180,7 +218,8 @@ class AppDatabase extends _$AppDatabase {
   /// 3: saved words (vocabulary and flashcards).
   /// 4: saved_words.definition (English dictionary definition).
   /// 5: notes (notes on a sentence or word).
-  static const kSchemaVersion = 5;
+  /// 6: study cards and book reviews.
+  static const kSchemaVersion = 6;
 
   @override
   int get schemaVersion => kSchemaVersion;
@@ -203,6 +242,10 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 5) {
         await m.createTable(notes);
+      }
+      if (from < 6) {
+        await m.createTable(studyCards);
+        await m.createTable(bookReviews);
       }
     },
     beforeOpen: (details) async {
@@ -232,12 +275,14 @@ class AppDatabase extends _$AppDatabase {
   Future<void> updateDocument(int id, DocumentsCompanion patch) =>
       (update(documents)..where((d) => d.id.equals(id))).write(patch);
 
-  /// Deletes the document row together with its annotations, bookmarks and
-  /// notes (explicitly, so it does not depend on foreign-key enforcement).
+  /// Deletes the document row together with its annotations, bookmarks,
+  /// notes and review (explicitly, so it does not depend on foreign-key
+  /// enforcement).
   Future<void> deleteDocument(int id) => transaction(() async {
     await (delete(annotations)..where((a) => a.documentId.equals(id))).go();
     await (delete(notes)..where((n) => n.documentId.equals(id))).go();
     await (delete(bookmarks)..where((b) => b.documentId.equals(id))).go();
+    await (delete(bookReviews)..where((r) => r.documentId.equals(id))).go();
     await (delete(documents)..where((d) => d.id.equals(id))).go();
   });
 
@@ -409,6 +454,32 @@ class AppDatabase extends _$AppDatabase {
 
   Stream<List<ReadingDayRow>> watchReadingDays() =>
       (select(readingDays)..orderBy([(d) => OrderingTerm.asc(d.day)])).watch();
+
+  // ---- study ------------------------------------------------------------
+
+  Stream<List<StudyCardRow>> watchStudyCards() =>
+      (select(studyCards)..orderBy([(c) => OrderingTerm.desc(c.id)])).watch();
+
+  Future<int> insertStudyCard(StudyCardsCompanion row) =>
+      into(studyCards).insert(row);
+
+  Future<void> updateStudyCard(int id, StudyCardsCompanion patch) =>
+      (update(studyCards)..where((c) => c.id.equals(id))).write(patch);
+
+  Future<void> deleteStudyCard(int id) =>
+      (delete(studyCards)..where((c) => c.id.equals(id))).go();
+
+  Stream<BookReviewRow?> watchBookReview(int documentId) => (select(
+    bookReviews,
+  )..where((r) => r.documentId.equals(documentId))).watchSingleOrNull();
+
+  Future<BookReviewRow?> bookReview(int documentId) => (select(
+    bookReviews,
+  )..where((r) => r.documentId.equals(documentId))).getSingleOrNull();
+
+  /// Changes only the columns present in [row].
+  Future<void> upsertBookReview(BookReviewsCompanion row) =>
+      into(bookReviews).insertOnConflictUpdate(row);
 
   // ---- saved words ------------------------------------------------------
 

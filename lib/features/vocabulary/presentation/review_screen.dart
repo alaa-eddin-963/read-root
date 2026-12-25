@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../reading_progress/data/reading_providers.dart';
-import '../../reading_progress/presentation/progress_format.dart';
 import '../data/vocabulary_repository.dart';
 import '../domain/review_schedule.dart';
 import '../domain/saved_word.dart';
+import 'grade_row.dart';
 import 'word_context.dart';
 
 /// Flashcards for today's due words. Front: the word and its sentence.
@@ -117,8 +117,6 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   Widget _card(BuildContext context, SavedWord w, String today) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    String days(ReviewGrade g) =>
-        context.daysCount(previewInterval(w.review, g, today));
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -196,63 +194,8 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
         ),
         const SizedBox(height: 20),
         if (_revealed)
-          Row(
-            children: [
-              for (final (g, label, icon) in [
-                (
-                  ReviewGrade.again,
-                  context.t('مرة أخرى', 'Again'),
-                  Icons.replay,
-                ),
-                (ReviewGrade.good, context.t('عرفتها', 'Knew it'), Icons.check),
-                (ReviewGrade.easy, context.t('سهلة', 'Easy'), Icons.done_all),
-              ]) ...[
-                Expanded(
-                  child: _GradeButton(
-                    label: label,
-                    sub: days(g),
-                    icon: icon,
-                    primary: g == ReviewGrade.good,
-                    onPressed: () => _grade(g),
-                  ),
-                ),
-                if (g != ReviewGrade.easy) const SizedBox(width: 10),
-              ],
-            ],
-          ),
+          GradeRow(review: w.review, today: today, onGrade: _grade),
       ],
     );
-  }
-}
-
-class _GradeButton extends StatelessWidget {
-  const _GradeButton({
-    required this.label,
-    required this.sub,
-    required this.icon,
-    required this.primary,
-    required this.onPressed,
-  });
-  final String label, sub;
-  final IconData icon;
-  final bool primary;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final child = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Column(
-        children: [
-          Icon(icon),
-          const SizedBox(height: 4),
-          Text(label),
-          Text(sub, style: Theme.of(context).textTheme.labelSmall),
-        ],
-      ),
-    );
-    return primary
-        ? FilledButton(onPressed: onPressed, child: child)
-        : OutlinedButton(onPressed: onPressed, child: child);
   }
 }

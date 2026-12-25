@@ -5,6 +5,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../annotation/domain/ink_input.dart';
 import '../../annotation/presentation/handwriting_sheet.dart';
 import '../data/notes_repository.dart';
+import '../../study/presentation/study_card_sheet.dart';
 import '../domain/note.dart';
 import 'note_ink_canvas.dart';
 
@@ -14,6 +15,7 @@ Future<void> showNoteSheet(
   BuildContext context,
   Note note, {
   bool isNew = false,
+  required String bookTitle,
 }) async {
   final repo = ProviderScope.containerOf(
     context,
@@ -27,7 +29,7 @@ Future<void> showNoteSheet(
     constraints: const BoxConstraints(maxWidth: 760),
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.9,
-      child: _NoteSheet(draft: draft, isNew: isNew),
+      child: _NoteSheet(draft: draft, isNew: isNew, bookTitle: bookTitle),
     ),
   );
   if (draft.deleted) {
@@ -55,9 +57,14 @@ TextDirection _directionOf(String s) =>
     _arabic.hasMatch(s) ? TextDirection.rtl : TextDirection.ltr;
 
 class _NoteSheet extends ConsumerStatefulWidget {
-  const _NoteSheet({required this.draft, required this.isNew});
+  const _NoteSheet({
+    required this.draft,
+    required this.isNew,
+    required this.bookTitle,
+  });
   final _Draft draft;
   final bool isNew;
+  final String bookTitle;
 
   @override
   ConsumerState<_NoteSheet> createState() => _NoteSheetState();
@@ -113,6 +120,22 @@ class _NoteSheetState extends ConsumerState<_NoteSheet> {
     if (text == null || !mounted) return;
     final current = _body.text.trimRight();
     _body.text = current.isEmpty ? text : '$current\n$text';
+  }
+
+  /// A card from the passage, or from the typed note on pages without text.
+  Future<void> _makeCard() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final added = context.t('أُضيفت بطاقة الدراسة.', 'Study card added.');
+    final saved = await showNewCardSheet(
+      context,
+      source: (
+        documentId: _note.documentId,
+        title: widget.bookTitle,
+        page: _note.pageIndex,
+      ),
+      passage: _note.quote.isEmpty ? _note.body.trim() : _note.quote,
+    );
+    if (saved) messenger.showSnackBar(SnackBar(content: Text(added)));
   }
 
   Future<void> _delete() async {
@@ -178,7 +201,19 @@ class _NoteSheetState extends ConsumerState<_NoteSheet> {
             ],
           ),
           const SizedBox(height: 12),
-          _Quote(note: _note, color: color),
+          Row(
+            children: [
+              Expanded(
+                child: _Quote(note: _note, color: color),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: context.t('اصنع بطاقة دراسة', 'Make a study card'),
+                icon: const Icon(Icons.add_card),
+                onPressed: _makeCard,
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _body,
