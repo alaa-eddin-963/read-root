@@ -33,8 +33,20 @@ Outputs: `build/app/outputs/flutter-apk/`:
 
 > The first build downloads the PDFium binary (`pdfium_dart` build hook,
 > `bblanchon/pdfium-binaries`, chromium/7811), so it needs network access once.
-> Release builds are signed with the Flutter **debug key** (fine for sideloading;
-> configure your own keystore in `android/app/build.gradle.kts` before publishing).
+> It also downloads Tesseract4Android from JitPack.
+
+**Signing:** release builds need your own key and stop with an error without it;
+debug builds do not. Put `android/key.properties` (git-ignored, never commit it) in place:
+
+```properties
+storeFile=C:/path/outside/the/project/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Keep the key and its passwords backed up: an APK signed with another key cannot
+update the installed app.
 
 Install on the tablet: `adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
 
@@ -292,7 +304,11 @@ in another location, set `region` on `onDocumentWritten` in
 
 ## Tests
 
-`flutter test` runs **342 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
+GitHub runs the analysis and all tests on every pull request and on `main`
+(`.github/workflows/tests.yml`), and the notification function's own tests.
+It does not build the Android app, so the Kotlin code is not checked there.
+
+`flutter test` runs **342 tests**, all passing (Flutter 3.44.1, real PDFium), including:
 
 - annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
   eraser, lasso select/transform, zoom maths;
@@ -375,10 +391,10 @@ The manual checklist for the physical device is in
   nuances. The Arabic pack needs internet once. Pronunciation needs a
   text-to-speech voice for the language (Samsung and Google engines include
   English). The dictionary is English-only (WordNet); Arabic words get a
-  translation but no definitions. Word picking needs a text layer; Arabic PDFs whose fonts extract
+  translation but no definitions. Word picking needs text (scanned
+  pages are read first); Arabic PDFs whose fonts extract
   as presentation forms may yield odd words (type the word instead).
 - Exported highlighter colours can look slightly different in other viewers
   (blend-mode support varies).
-- Release APKs are signed with the debug key.
 - The top bar and toolbar float over the page (tap the page to hide them, or
   use full screen); the page is not shrunk to fit between them.
