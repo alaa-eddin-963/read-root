@@ -217,6 +217,14 @@ class CollectionBooks extends Table {
   Set<Column> get primaryKey => {collectionId, documentId};
 }
 
+typedef NoteText = ({
+  String id,
+  int documentId,
+  int page,
+  String quote,
+  String body,
+});
+
 @DriftDatabase(
   tables: [
     Documents,
@@ -436,6 +444,30 @@ class AppDatabase extends _$AppDatabase {
               (n) => OrderingTerm.asc(n.createdAt),
             ]))
           .watch();
+
+  /// The text of every note, without its handwriting (which can be large).
+  Stream<List<NoteText>> watchNoteTexts() {
+    final q = selectOnly(notes)
+      ..addColumns([
+        notes.id,
+        notes.documentId,
+        notes.pageIndex,
+        notes.quote,
+        notes.body,
+      ])
+      ..orderBy([OrderingTerm.desc(notes.updatedAt)]);
+    return q
+        .map(
+          (r) => (
+            id: r.read(notes.id)!,
+            documentId: r.read(notes.documentId)!,
+            page: r.read(notes.pageIndex)!,
+            quote: r.read(notes.quote)!,
+            body: r.read(notes.body)!,
+          ),
+        )
+        .watch();
+  }
 
   Future<List<NoteRow>> notesForDocument(int documentId) =>
       (select(notes)

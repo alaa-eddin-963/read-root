@@ -10,6 +10,7 @@ import '../../reading_progress/data/reading_providers.dart';
 import '../../reading_progress/domain/reading_day.dart';
 import '../../reading_progress/presentation/progress_screen.dart';
 import '../../reading_progress/presentation/widgets/today_goal_card.dart';
+import '../../search/presentation/search_screen.dart';
 import '../../settings/data/app_settings.dart';
 import '../../settings/presentation/settings_screen.dart';
 import '../data/collections_repository.dart';
@@ -48,6 +49,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   void _open(int id) => Navigator.of(
     context,
   ).push(MaterialPageRoute<void>(builder: (_) => ReaderScreen(documentId: id)));
+
+  void _searchEverything() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => SearchScreen(query: _query)));
 
   Future<void> _import() async {
     if (_importing) return;
@@ -95,15 +100,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         titleSpacing: 20,
         title: Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                'assets/icons/app_logo.png',
-                width: 32,
-                height: 32,
+            // Phones need the room for the buttons.
+            if (MediaQuery.sizeOf(context).width >= 480) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  'assets/icons/app_logo.png',
+                  width: 32,
+                  height: 32,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
+              const SizedBox(width: 12),
+            ],
             Flexible(
               child: Text(
                 context.t('مكتبتي', 'My library'),
@@ -113,6 +121,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: context.t('البحث في كل شيء', 'Search everything'),
+            onPressed: _searchEverything,
+            icon: const Icon(Icons.manage_search),
+          ),
           Consumer(
             builder: (context, ref, _) {
               final due = ref.watch(dueWordsProvider).length;
@@ -260,6 +273,25 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     onChanged: (f) => setState(() => _filter = f),
                   ),
                 ),
+                if (_query.trim().isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: _searchEverything,
+                          icon: const Icon(Icons.manage_search),
+                          label: Text(
+                            context.t(
+                              'ابحث أيضاً داخل الكتب والملاحظات والكلمات',
+                              'Search inside books, notes and words too',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (visible.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,

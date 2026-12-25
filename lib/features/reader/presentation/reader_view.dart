@@ -54,12 +54,14 @@ class ReaderView extends ConsumerStatefulWidget {
     required this.pdf,
     required this.cache,
     this.password,
+    this.initialSearch,
   });
 
   final LibraryDocument initialDocument;
   final PdfDocument pdf;
   final PageRenderCache cache;
   final String? password;
+  final String? initialSearch;
 
   @override
   ConsumerState<ReaderView> createState() => _ReaderViewState();
@@ -97,7 +99,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   bool _chrome = true;
   bool _toolbar = true;
   bool _thumbStrip = false;
-  bool _searching = false;
+  late bool _searching = widget.initialSearch != null;
   bool _fullscreen = false;
   bool _goalToast = false;
   bool _reviewOffered = false;
@@ -112,6 +114,16 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     unawaited(_tracker.open(_key(_page)));
     // Unpack the offline dictionary early so the first word tap is instant.
     ref.read(englishDictionaryProvider);
+    if (widget.initialSearch case final q?) unawaited(_searchHere(q));
+  }
+
+  /// Searches for [query] and stays on this page, at its first hit.
+  Future<void> _searchHere(String query) async {
+    final page = _page;
+    await _search.search(query, startPage: page);
+    if (mounted && _page == page && _search.query == query.trim()) {
+      _search.selectNearest(page);
+    }
   }
 
   @override

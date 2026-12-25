@@ -17,11 +17,19 @@ import 'reader_view.dart';
 /// the reader. Owns the PDFium document and the page bitmap cache for as
 /// long as the reader is open.
 class ReaderScreen extends ConsumerStatefulWidget {
-  const ReaderScreen({super.key, required this.documentId, this.initialPage});
+  const ReaderScreen({
+    super.key,
+    required this.documentId,
+    this.initialPage,
+    this.initialSearch,
+  });
   final int documentId;
 
   /// Opens at this zero-based page instead of the last read one.
   final int? initialPage;
+
+  /// Opens with this text searched and highlighted.
+  final String? initialSearch;
 
   @override
   ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
@@ -155,6 +163,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       pdf: pdf,
       cache: cache,
       password: _password,
+      initialSearch: widget.initialSearch,
     );
   }
 }

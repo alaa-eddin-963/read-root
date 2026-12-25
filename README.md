@@ -96,6 +96,7 @@ lib/
     reader/        page mode (PageView driven by raw Listener), continuous mode, search
     export/        vector PDF export, JSON backup/restore
     reading_progress/  tracker (pure, injectable clock), stats, dashboard, reports, history
+    search/        search over titles, notes, words and book text; the text index
     study/         study cards, finished-book review, card review session
     bookmarks/, settings/
 ```
@@ -169,6 +170,12 @@ rotated page.
 - **Organising the library:** filter by Reading, Not started or Finished
   (marked by you), and group books in collections. A book can be in several;
   deleting a collection keeps its books.
+- **Search everything:** one search over book titles, notes, saved words and the
+  text of every book, with the match shown in its sentence. A result opens the
+  page with the text marked. The first search reads each book once and keeps
+  its text in `book_text.sqlite`, which is in no backup and can be rebuilt.
+  Password-protected books are left out, because their text would be stored
+  without protection. Handwriting and scanned pages are not searched.
 - **Reader:** page mode (LTR/RTL per document, defaulting from the PDF's
   `/Direction`) and continuous mode. Pinch and double-tap zoom, fit page / fit
   width, full screen, page indicator ("5 من 7"), go to page, contents (PDF
@@ -263,7 +270,7 @@ in another location, set `region` on `onDocumentWritten` in
 
 ## Tests
 
-`flutter test` runs **312 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
+`flutter test` runs **322 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
 
 - annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
   eraser, lasso select/transform, zoom maths;
@@ -296,6 +303,8 @@ in another location, set `region` on `onDocumentWritten` in
 - reading progress (dwell, rapid swipes, duplicates, background, covered
   screens, midnight split, timezone change, DST, streaks, weekly/monthly
   reports, goal snapshots, per-book plan);
+- search everything: matching across line breaks, snippets, the text index (real
+  PDFs, locked and missing files, resuming, a broken file), opening a result;
 - library filters and collections: names, membership, deleting, and the screen;
 - study: hidden words (English, Arabic), text under highlights, card schedule,
   what survives deleting a book, backup and restore, the finished-book screen on
