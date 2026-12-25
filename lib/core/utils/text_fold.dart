@@ -5,12 +5,22 @@ class FoldedText {
   /// Lower-cases Latin, drops Arabic diacritics (tashkeel) and tatweel and
   /// unifies common letter variants (أ إ آ ٱ → ا, ى → ي), so a search for
   /// "اسلام" also finds "إِسْلَام".
-  factory FoldedText(String source) {
+  ///
+  /// With [collapseSpaces], spaces and line breaks in a row count as one
+  /// space, so a phrase is also found across a line break.
+  factory FoldedText(String source, {bool collapseSpaces = false}) {
     final out = StringBuffer();
     final map = <int>[];
     for (var i = 0; i < source.length; i++) {
       final c = source.codeUnitAt(i);
       if (_isIgnorable(c)) continue;
+      if (collapseSpaces && _isSpace(c)) {
+        if (map.isEmpty || !_isSpace(source.codeUnitAt(map.last))) {
+          out.writeCharCode(0x20);
+          map.add(i);
+        }
+        continue;
+      }
       out.writeCharCode(_fold(c));
       map.add(i);
     }
@@ -24,6 +34,9 @@ class FoldedText {
 
   static bool _isIgnorable(int c) =>
       (c >= 0x064B && c <= 0x065F) || c == 0x0670 || c == 0x0640;
+
+  static bool _isSpace(int c) =>
+      c == 0x20 || (c >= 0x09 && c <= 0x0D) || c == 0xA0;
 
   static int _fold(int c) {
     switch (c) {

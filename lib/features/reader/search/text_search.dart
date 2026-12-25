@@ -10,9 +10,9 @@ import '../../pdf/page_text_cache.dart';
 /// Finds every occurrence of [query] in [source]; returns source index
 /// ranges `[start, end)`. Matching is done on folded text.
 List<(int, int)> findMatches(String source, String query) {
-  final q = FoldedText(query.trim()).text;
+  final q = FoldedText(query.trim(), collapseSpaces: true).text;
   if (q.isEmpty) return const [];
-  final folded = FoldedText(source);
+  final folded = FoldedText(source, collapseSpaces: true);
   final out = <(int, int)>[];
   var from = 0;
   while (true) {

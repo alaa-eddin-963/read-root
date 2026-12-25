@@ -38,6 +38,18 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
 - [ ] "Mark as finished" moves the book to Finished and shows it on its card.
 - [ ] Collections and finished books survive a backup and restore.
 
+## 1b. Search everything
+
+- [ ] First search with a large library: progress is shown, results appear as
+      books are read, and typing stays smooth. Leaving and coming back carries on.
+- [ ] The next search is fast (under a second).
+- [ ] An Arabic word is found with and without diacritics, in a real Arabic
+      book; the marked part of the result is the right word.
+- [ ] Tapping a result opens the page with the text marked; the arrows go
+      through the other matches; closing the search stays on the page.
+- [ ] Notes and saved words are found; a word without a book opens its card.
+- [ ] A password-protected book is counted as not searched.
+
 ## 2. Reading
 
 - [ ] Page mode: swipe turns pages in both directions; "book" and "slide"

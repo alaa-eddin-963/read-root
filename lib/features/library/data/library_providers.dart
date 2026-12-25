@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/database_provider.dart';
 import '../../../core/utils/app_storage.dart';
 import '../../pdf/pdf_engine.dart';
+import '../../search/data/text_index.dart';
 import '../domain/document.dart';
 import 'document_repository.dart';
 import 'pdf_importer.dart';
@@ -24,6 +25,7 @@ final documentRepositoryProvider = Provider<DocumentRepository>(
     ref.watch(databaseProvider),
     ref.watch(appStorageProvider),
     ref.watch(thumbnailServiceProvider),
+    ref.watch(textIndexProvider),
   ),
 );
 

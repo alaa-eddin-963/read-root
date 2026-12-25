@@ -303,7 +303,7 @@ class ReaderSearchBar extends StatefulWidget {
 }
 
 class _ReaderSearchBarState extends State<ReaderSearchBar> {
-  final _text = TextEditingController();
+  late final _text = TextEditingController(text: widget.controller.query);
   bool _awaitingFirst = false;
 
   @override
@@ -361,7 +361,8 @@ class _ReaderSearchBarState extends State<ReaderSearchBar> {
               Expanded(
                 child: TextField(
                   controller: _text,
-                  autofocus: true,
+                  // Opened with a search running, the page is to be read.
+                  autofocus: _text.text.isEmpty,
                   textInputAction: TextInputAction.search,
                   onSubmitted: _submit,
                   decoration: InputDecoration(

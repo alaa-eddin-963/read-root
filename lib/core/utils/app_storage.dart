@@ -10,6 +10,8 @@ import 'package:path/path.dart' as p;
 /// * `pdfs/<sha256>.pdf`: private copies of imported PDFs.
 /// * `thumbs/<sha256>.png`: cached first-page thumbnails.
 /// * `incoming/`: partial copies while an import is in progress.
+/// * `book_text.sqlite`: text of the books for searching; can be rebuilt, so
+///   it is in no backup.
 class AppStorage {
   AppStorage(this.root);
   final Directory root;
@@ -25,6 +27,8 @@ class AppStorage {
 
   /// The app database (drift_flutter keeps it in the documents directory).
   File get databaseFile => File(p.join(root.path, 'read_root.sqlite'));
+
+  File get textIndexFile => File(p.join(root.path, 'book_text.sqlite'));
 
   Future<void> ensureDirs() async {
     for (final d in [pdfDir, thumbDir, incomingDir]) {

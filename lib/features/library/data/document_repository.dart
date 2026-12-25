@@ -5,15 +5,17 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/app_storage.dart';
+import '../../search/data/text_index.dart';
 import '../../settings/data/app_settings.dart';
 import '../domain/document.dart';
 import 'thumbnail_service.dart';
 
 class DocumentRepository {
-  DocumentRepository(this._db, this._storage, this._thumbs);
+  DocumentRepository(this._db, this._storage, this._thumbs, [this._texts]);
   final AppDatabase _db;
   final AppStorage _storage;
   final ThumbnailService _thumbs;
+  final TextIndex? _texts;
 
   Stream<List<LibraryDocument>> watchAll() => _db.watchDocuments().map(
     (rows) => [for (final r in rows) LibraryDocument.fromRow(r)],
@@ -37,10 +39,11 @@ class DocumentRepository {
     return _db.updateDocument(id, DocumentsCompanion(title: Value(t)));
   }
 
-  /// Removes the document, its annotations, bookmarks, private copy and
-  /// thumbnail. Reading history is kept (it is about past days).
+  /// Removes the document, its annotations, bookmarks, private copy,
+  /// thumbnail and searchable text. Reading history is kept (it is about past days).
   Future<void> delete(LibraryDocument d) async {
     await _db.deleteDocument(d.id);
+    _texts?.remove(d.contentHash);
     try {
       final f = File(_storage.absolute(d.filePath));
       if (await f.exists()) await f.delete();

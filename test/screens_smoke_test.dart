@@ -17,6 +17,7 @@ import 'package:read_root/features/reading_progress/presentation/reports_screen.
 import 'package:read_root/features/settings/data/app_settings.dart';
 import 'package:read_root/features/settings/presentation/settings_screen.dart';
 import 'package:read_root/features/library/domain/document.dart';
+import 'package:read_root/features/search/presentation/search_screen.dart';
 import 'package:read_root/features/study/data/study_repository.dart';
 import 'package:read_root/features/study/presentation/book_review_screen.dart';
 import 'package:read_root/features/study/presentation/study_screen.dart';
@@ -217,6 +218,8 @@ void main() {
           const StudyScreen(),
           const StudySessionScreen(),
           BookReviewScreen(document: book),
+          const SearchScreen(),
+          const SearchScreen(query: 'lead'),
         ]) {
           await pumpApp(
             tester,
