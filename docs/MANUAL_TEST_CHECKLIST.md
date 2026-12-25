@@ -126,6 +126,19 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
 - [ ] Dashboard, calendar, reports (day/week/month, chart and table) and history
       show sensible numbers. Changing the goal does not change past days.
 
+## 6b. Daily reminder
+
+- [ ] Settings → Daily reminder: Android asks for permission. Refuse: a line
+      says notifications are off, and tapping it opens Android's settings;
+      after allowing there, the line goes away.
+- [ ] Set a time a few minutes ahead and leave the app: the notification comes
+      (it may be some minutes late, up to an hour if the tablet slept), says what is left, and opens the app.
+- [ ] It also comes after swiping the app away and after restarting the tablet.
+      On Samsung, check that ReadRoot is not under "Sleeping apps" (Battery).
+- [ ] Goal reached and nothing due: no notification that day.
+- [ ] While reading at that time: no notification.
+- [ ] Turned off: none comes any more.
+
 ## 7. Saved words
 
 - [ ] "Save a word" tool: tapping a word with the S Pen picks the right word

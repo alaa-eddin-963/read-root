@@ -44,6 +44,8 @@ class AppSettings {
     this.pageTransition = PageTransitionStyle.stack,
     this.goalPages = 10,
     this.minPageSeconds = 20,
+    this.reminder = false,
+    this.reminderMinutes = 20 * 60,
     this.markerColor = 0xFFC62828,
     this.markerSize = 4,
     this.markerSeconds = 5,
@@ -81,6 +83,10 @@ class AppSettings {
 
   /// Active seconds a page must stay visible before it counts as read.
   final int minPageSeconds;
+
+  /// A daily notification, [reminderMinutes] after midnight.
+  final bool reminder;
+  final int reminderMinutes;
 
   /// The temporary marker (تحديد حر): ink that fades away by itself, like the
   /// self-erasing pen in Samsung Notes. Never saved.
@@ -133,6 +139,8 @@ class AppSettings {
     PageTransitionStyle? pageTransition,
     int? goalPages,
     int? minPageSeconds,
+    bool? reminder,
+    int? reminderMinutes,
     int? markerColor,
     double? markerSize,
     int? markerSeconds,
@@ -162,6 +170,8 @@ class AppSettings {
     pageTransition: pageTransition ?? this.pageTransition,
     goalPages: goalPages ?? this.goalPages,
     minPageSeconds: minPageSeconds ?? this.minPageSeconds,
+    reminder: reminder ?? this.reminder,
+    reminderMinutes: reminderMinutes ?? this.reminderMinutes,
     markerColor: markerColor ?? this.markerColor,
     markerSize: markerSize ?? this.markerSize,
     markerSeconds: markerSeconds ?? this.markerSeconds,
@@ -212,6 +222,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
           d.pageTransition,
       goalPages: _prefs.getInt('goalPages') ?? d.goalPages,
       minPageSeconds: _prefs.getInt('minPageSeconds') ?? d.minPageSeconds,
+      reminder: _prefs.getBool('reminder') ?? d.reminder,
+      reminderMinutes: (_prefs.getInt('reminderMinutes') ?? d.reminderMinutes)
+          .clamp(0, 24 * 60 - 1),
       markerColor: _prefs.getInt('markerColor') ?? d.markerColor,
       markerSize: _prefs.getDouble('markerSize') ?? d.markerSize,
       markerSeconds: _prefs.getInt('markerSeconds') ?? d.markerSeconds,
@@ -278,6 +291,10 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (next.goalPages != s.goalPages) p.setInt('goalPages', next.goalPages);
     if (next.minPageSeconds != s.minPageSeconds) {
       p.setInt('minPageSeconds', next.minPageSeconds);
+    }
+    if (next.reminder != s.reminder) p.setBool('reminder', next.reminder);
+    if (next.reminderMinutes != s.reminderMinutes) {
+      p.setInt('reminderMinutes', next.reminderMinutes);
     }
     if (next.markerColor != s.markerColor) {
       p.setInt('markerColor', next.markerColor);

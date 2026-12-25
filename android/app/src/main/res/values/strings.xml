@@ -3,4 +3,7 @@
     <!-- Notification channel for friends' nudges and cheers (Android settings). -->
     <string name="nudge_channel_name">Friends\' reminders</string>
     <string name="nudge_channel_description">When a friend reminds you to read or cheers your reading.</string>
+    <!-- Notification channel for the daily reminder. -->
+    <string name="reminder_channel_name">Daily reminder</string>
+    <string name="reminder_channel_description">Your reading goal and what is due for review.</string>
 </resources>

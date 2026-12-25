@@ -16,8 +16,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Hosts two small platform channels: PDFs opened from other apps
- * ([IncomingPdfs]) and "Translate" for a saved word.
+ * Hosts three small platform channels: PDFs opened from other apps
+ * ([IncomingPdfs]), the daily reminder ([ReminderChannel]) and "Translate"
+ * for a saved word.
  *
  * Flutter cannot send Android's ACTION_PROCESS_TEXT intent itself. That
  * intent is what opens Google Translate's floating "tap to translate" panel
@@ -29,6 +30,27 @@ class MainActivity : FlutterActivity() {
     private var speechReady = false
     private var translateResult: MethodChannel.Result? = null
     private val incoming by lazy { IncomingPdfs(contentResolver) }
+    private val reminder by lazy { ReminderChannel(this) }
+
+    override fun onStart() {
+        super.onStart()
+        DailyReminder.appVisible = true
+        DailyReminder.dismiss(this)
+    }
+
+    override fun onStop() {
+        DailyReminder.appVisible = false
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (reminder.onPermissionResult(requestCode)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,6 +92,7 @@ class MainActivity : FlutterActivity() {
             flutterEngine.plugins.add(GoogleMlKitTranslationPlugin())
         }
         incoming.attach(flutterEngine.dartExecutor.binaryMessenger)
+        reminder.attach(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "readroot/translate")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -121,6 +144,7 @@ class MainActivity : FlutterActivity() {
         speech?.shutdown()
         speech = null
         incoming.close()
+        reminder.close()
         super.onDestroy()
     }
 

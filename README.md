@@ -69,13 +69,17 @@ sub-region rendering (sharp zoom), structured text with character boxes
 (search), outlines, password handling, and access to the native document handle,
 which makes true vector export possible. Verified by running it in host tests.
 
-**Permissions:** none for storage. Import uses `ACTION_OPEN_DOCUMENT`, export
+**Permissions:** none for storage. `POST_NOTIFICATIONS` is asked for when the
+daily reminder is turned on; `RECEIVE_BOOT_COMPLETED` sets it again after a
+restart. Import uses `ACTION_OPEN_DOCUMENT`, export
 uses `ACTION_CREATE_DOCUMENT`. PDFs from other apps are read through the access
 those apps grant.
 
 **Native code:** `IncomingPdfs.kt` receives PDFs from other apps (`ACTION_VIEW`,
 `ACTION_SEND`, `ACTION_SEND_MULTIPLE`) over the `readroot/incoming` channel.
-`MainActivity.kt` hosts the other one (`readroot/translate`): opening Google Translate's panel (`ACTION_PROCESS_TEXT`,
+`DailyReminder.kt` keeps the messages the Dart side wrote for the coming days,
+sets inexact alarms for the next one only and shows the notification
+(`readroot/reminder`). `MainActivity.kt` hosts the third one (`readroot/translate`): opening Google Translate's panel (`ACTION_PROCESS_TEXT`,
 which Flutter cannot send; falls back to translate.google.com) and reading back
 its result when it returns one; speaking a word with Android `TextToSpeech`; and
 registering the ML Kit plugins explicitly. `android/app/proguard-rules.pro`
@@ -96,6 +100,7 @@ lib/
     reader/        page mode (PageView driven by raw Listener), continuous mode, search
     export/        vector PDF export, JSON backup/restore
     reading_progress/  tracker (pure, injectable clock), stats, dashboard, reports, history
+    reminder/      daily reminder: what to say on the coming days, settings
     search/        search over titles, notes, words and book text; the text index
     study/         study cards, finished-book review, card review session
     bookmarks/, settings/
@@ -198,6 +203,11 @@ rotated page.
   time capped per visit and split at midnight. Dashboard (ring, remaining,
   streak, longest, totals, month calendar), reports (day/week/month, chart or
   table), history by date with pages per book, per-book finish-by plan.
+- **Daily reminder** (Settings, off by default): a notification at a time you
+  choose with the pages left for the goal and the words and cards due. None on
+  a day when both are done, none while the app is open, and none any more after
+  14 days without opening the app. Android may show it some minutes
+  late, or up to an hour when the tablet is asleep.
 - **Export:** annotated PDF copy (vector), JSON backup and restore (merge by
   stroke id; warns if the backup is from another file).
 - **Words: tap → translate, define, pronounce, save.** With the "Save a
@@ -270,7 +280,7 @@ in another location, set `region` on `onDocumentWritten` in
 
 ## Tests
 
-`flutter test` runs **322 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
+`flutter test` runs **329 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
 
 - annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
   eraser, lasso select/transform, zoom maths;
@@ -303,6 +313,9 @@ in another location, set `region` on `onDocumentWritten` in
 - reading progress (dwell, rapid swipes, duplicates, background, covered
   screens, midnight split, timezone change, DST, streaks, weekly/monthly
   reports, goal snapshots, per-book plan);
+- daily reminder: which days get one and what it says, when it is planned again,
+  the settings with and without Android's permission (the alarm itself is
+  Android code, checked on an emulator);
 - search everything: matching across line breaks, snippets, the text index (real
   PDFs, locked and missing files, resuming, a broken file), opening a result;
 - library filters and collections: names, membership, deleting, and the screen;

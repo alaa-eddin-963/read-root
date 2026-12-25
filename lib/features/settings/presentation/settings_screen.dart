@@ -6,6 +6,7 @@ import '../../annotation/domain/eraser.dart';
 import '../../annotation/presentation/tool_state.dart';
 import '../../backup/presentation/account_screen.dart';
 import '../../reading_progress/presentation/goal_sheet.dart';
+import '../../reminder/presentation/reminder_settings.dart';
 import '../../vocabulary/presentation/translation_settings.dart';
 import '../data/app_settings.dart';
 
@@ -171,6 +172,7 @@ class SettingsScreen extends ConsumerWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showGoalSheet(context),
               ),
+              const ReminderSettings(),
               ListTile(
                 leading: const Icon(Icons.timer_outlined),
                 title: Text(
