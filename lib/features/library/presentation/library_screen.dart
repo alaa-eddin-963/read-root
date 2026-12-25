@@ -12,15 +12,19 @@ import '../../reading_progress/presentation/progress_screen.dart';
 import '../../reading_progress/presentation/widgets/today_goal_card.dart';
 import '../../settings/data/app_settings.dart';
 import '../../settings/presentation/settings_screen.dart';
+import '../data/collections_repository.dart';
 import '../data/document_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/document.dart';
+import '../domain/library_filter.dart';
 import '../../study/data/study_repository.dart';
 import '../../study/presentation/book_review_screen.dart';
 import '../../study/presentation/study_screen.dart';
 import '../../vocabulary/data/vocabulary_repository.dart';
 import '../../vocabulary/presentation/vocabulary_screen.dart';
+import 'collections_sheet.dart';
 import 'import_flow.dart';
+import 'library_filter_bar.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
@@ -32,6 +36,7 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   final _search = TextEditingController();
   String _query = '';
+  LibraryFilter _filter = const StatusFilter(BookStatus.all);
   bool _importing = false;
 
   @override
@@ -48,7 +53,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (_importing) return;
     setState(() => _importing = true);
     try {
-      await pickAndImport(context, ref, onOpen: _open);
+      await pickAndImport(
+        context,
+        ref,
+        onOpen: (id) {
+          // A filter could hide the new book on the way back.
+          setState(() => _filter = const StatusFilter(BookStatus.all));
+          _open(id);
+        },
+      );
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -60,9 +73,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final sort = ref.watch(settingsProvider.select((s) => s.librarySort));
     final scheme = Theme.of(context).colorScheme;
     final docs = docsAsync.value;
+    final collections =
+        ref.watch(collectionsProvider).value ?? const <BookCollection>[];
+    final finished = ref.watch(finishedBooksProvider).value ?? const <int>{};
+    // A deleted collection shows all books again.
+    final filter = switch (_filter) {
+      CollectionFilter(:final id) when !collections.any((c) => c.id == id) =>
+        const StatusFilter(BookStatus.all),
+      final f => f,
+    };
     final visible = docs == null
         ? const <LibraryDocument>[]
-        : sortDocuments(docs, sort, query: _query);
+        : sortDocuments(
+            filterDocuments(docs, filter, finished, collections),
+            sort,
+            query: _query,
+          );
 
     return Scaffold(
       appBar: AppBar(
@@ -227,22 +253,35 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     ),
                   ),
                 ),
+                SliverToBoxAdapter(
+                  child: LibraryFilterBar(
+                    filter: filter,
+                    collections: collections,
+                    onChanged: (f) => setState(() => _filter = f),
+                  ),
+                ),
                 if (visible.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: Center(
-                      child: Text(
-                        context.t(
-                          'لا توجد نتائج لـ «$_query»',
-                          'No results for "$_query"',
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(32, 32, 32, 100),
+                        child: Text(
+                          _query.trim().isNotEmpty
+                              ? context.t(
+                                  'لا توجد نتائج لـ «$_query»',
+                                  'No results for "$_query"',
+                                )
+                              : _emptyFilter(context, filter),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: scheme.onSurfaceVariant),
                         ),
-                        style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
                     ),
                   )
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
                     sliver: SliverGrid(
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -266,6 +305,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 }
+
+String _emptyFilter(BuildContext context, LibraryFilter f) => switch (f) {
+  CollectionFilter() => context.t(
+    'لا كتب في هذه المجموعة بعد. أضفها من قائمة خيارات الكتاب.',
+    "No books in this collection yet. Add them from a book's options menu.",
+  ),
+  StatusFilter(status: BookStatus.finished) => context.t(
+    'لا كتب منتهية بعد. اختر «أنهيت هذا الكتاب» من قائمة خيارات الكتاب.',
+    'No finished books yet. Choose "Mark as finished" in a book\'s options menu.',
+  ),
+  StatusFilter() => context.t('لا كتب هنا.', 'No books here.'),
+};
 
 class _SortMenu extends StatelessWidget {
   const _SortMenu({required this.sort, required this.onChanged});
@@ -356,7 +407,7 @@ class _EmptyLibrary extends StatelessWidget {
   }
 }
 
-enum _CardAction { open, study, rename, goal, delete }
+enum _CardAction { open, study, finished, collections, rename, goal, delete }
 
 class DocumentCard extends ConsumerWidget {
   const DocumentCard({super.key, required this.document, required this.onOpen});
@@ -376,6 +427,9 @@ class DocumentCard extends ConsumerWidget {
     );
     final thumb = ref.watch(appStorageProvider).thumbnailFor(d.contentHash);
     final opened = d.lastOpenedAt;
+    final finished = ref.watch(
+      finishedBooksProvider.select((v) => v.value?.contains(d.id) ?? false),
+    );
 
     return Semantics(
       button: true,
@@ -416,12 +470,33 @@ class DocumentCard extends ConsumerWidget {
                             style: text.titleSmall,
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            context.ofCount(d.lastPage + 1, d.pageCount),
-                            style: text.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
+                          if (finished)
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.check_circle,
+                                  size: 14,
+                                  color: scheme.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    context.t('منتهٍ', 'Finished'),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.bodySmall?.copyWith(
+                                      color: scheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              context.ofCount(d.lastPage + 1, d.pageCount),
+                              style: text.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
-                          ),
                           Text(
                             opened == null
                                 ? context.t('لم يُفتح بعد', 'Not opened yet')
@@ -450,11 +525,16 @@ class DocumentCard extends ConsumerWidget {
   }
 
   Future<void> _menu(BuildContext context, WidgetRef ref) async {
+    final study = ref.read(studyRepositoryProvider);
+    final finished =
+        ref.read(finishedBooksProvider).value?.contains(document.id) ?? false;
     final action = await showModalBottomSheet<_CardAction>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: 520),
-      builder: (ctx) => SafeArea(
+      builder: (ctx) => SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -479,6 +559,22 @@ class DocumentCard extends ConsumerWidget {
               leading: const Icon(Icons.school_outlined),
               title: Text(ctx.t('دراسة هذا الكتاب', 'Study this book')),
               onTap: () => Navigator.pop(ctx, _CardAction.study),
+            ),
+            ListTile(
+              leading: Icon(
+                finished ? Icons.remove_done : Icons.check_circle_outline,
+              ),
+              title: Text(
+                finished
+                    ? ctx.t('لم أنهِ هذا الكتاب', 'Mark as not finished')
+                    : ctx.t('أنهيت هذا الكتاب', 'Mark as finished'),
+              ),
+              onTap: () => Navigator.pop(ctx, _CardAction.finished),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_outlined),
+              title: Text(ctx.t('المجموعات', 'Collections')),
+              onTap: () => Navigator.pop(ctx, _CardAction.collections),
             ),
             ListTile(
               leading: const Icon(Icons.edit_outlined),
@@ -517,6 +613,10 @@ class DocumentCard extends ConsumerWidget {
             builder: (_) => BookReviewScreen(document: document),
           ),
         );
+      case _CardAction.finished:
+        await study.setFinished(document.id, !finished);
+      case _CardAction.collections:
+        await showCollectionsSheet(context, document);
       case _CardAction.rename:
         final title = await _renameDialog(context, document.title);
         if (title != null) await repo.rename(document.id, title);

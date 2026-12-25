@@ -196,6 +196,27 @@ class BookReviews extends Table {
   Set<Column> get primaryKey => {documentId};
 }
 
+/// A named group of books made by the user. Added in schema v7.
+@DataClassName('CollectionRow')
+class Collections extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// Which books are in which collections; a book can be in several. Added in
+/// schema v7.
+@DataClassName('CollectionBookRow')
+class CollectionBooks extends Table {
+  IntColumn get collectionId =>
+      integer().references(Collections, #id, onDelete: KeyAction.cascade)();
+  IntColumn get documentId =>
+      integer().references(Documents, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {collectionId, documentId};
+}
+
 @DriftDatabase(
   tables: [
     Documents,
@@ -207,6 +228,8 @@ class BookReviews extends Table {
     Notes,
     StudyCards,
     BookReviews,
+    Collections,
+    CollectionBooks,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -219,7 +242,8 @@ class AppDatabase extends _$AppDatabase {
   /// 4: saved_words.definition (English dictionary definition).
   /// 5: notes (notes on a sentence or word).
   /// 6: study cards and book reviews.
-  static const kSchemaVersion = 6;
+  /// 7: collections of books.
+  static const kSchemaVersion = 7;
 
   @override
   int get schemaVersion => kSchemaVersion;
@@ -246,6 +270,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 6) {
         await m.createTable(studyCards);
         await m.createTable(bookReviews);
+      }
+      if (from < 7) {
+        await m.createTable(collections);
+        await m.createTable(collectionBooks);
       }
     },
     beforeOpen: (details) async {
@@ -276,15 +304,58 @@ class AppDatabase extends _$AppDatabase {
       (update(documents)..where((d) => d.id.equals(id))).write(patch);
 
   /// Deletes the document row together with its annotations, bookmarks,
-  /// notes and review (explicitly, so it does not depend on foreign-key
-  /// enforcement).
+  /// notes, review and places in collections (explicitly, so it does not
+  /// depend on foreign-key enforcement).
   Future<void> deleteDocument(int id) => transaction(() async {
     await (delete(annotations)..where((a) => a.documentId.equals(id))).go();
     await (delete(notes)..where((n) => n.documentId.equals(id))).go();
     await (delete(bookmarks)..where((b) => b.documentId.equals(id))).go();
     await (delete(bookReviews)..where((r) => r.documentId.equals(id))).go();
+    await (delete(collectionBooks)..where((c) => c.documentId.equals(id))).go();
     await (delete(documents)..where((d) => d.id.equals(id))).go();
   });
+
+  // ---- collections ------------------------------------------------------
+
+  Stream<List<CollectionRow>> watchCollections() => select(collections).watch();
+
+  Future<List<CollectionRow>> allCollections() => select(collections).get();
+
+  Future<int> insertCollection(CollectionsCompanion row) =>
+      into(collections).insert(row);
+
+  Future<void> renameCollection(int id, String name) =>
+      (update(collections)..where((c) => c.id.equals(id))).write(
+        CollectionsCompanion(name: Value(name)),
+      );
+
+  /// Deletes the collection only; its books stay in the library.
+  Future<void> deleteCollection(int id) => transaction(() async {
+    await (delete(
+      collectionBooks,
+    )..where((c) => c.collectionId.equals(id))).go();
+    await (delete(collections)..where((c) => c.id.equals(id))).go();
+  });
+
+  Stream<List<CollectionBookRow>> watchCollectionBooks() =>
+      select(collectionBooks).watch();
+
+  Future<void> addToCollection(int collectionId, int documentId) =>
+      into(collectionBooks).insert(
+        CollectionBooksCompanion.insert(
+          collectionId: collectionId,
+          documentId: documentId,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+
+  Future<void> removeFromCollection(int collectionId, int documentId) =>
+      (delete(collectionBooks)..where(
+            (c) =>
+                c.collectionId.equals(collectionId) &
+                c.documentId.equals(documentId),
+          ))
+          .go();
 
   // ---- annotations ------------------------------------------------------
 
@@ -472,6 +543,10 @@ class AppDatabase extends _$AppDatabase {
   Stream<BookReviewRow?> watchBookReview(int documentId) => (select(
     bookReviews,
   )..where((r) => r.documentId.equals(documentId))).watchSingleOrNull();
+
+  /// Reviews of the books marked as finished.
+  Stream<List<BookReviewRow>> watchFinishedBooks() =>
+      (select(bookReviews)..where((r) => r.finishedAt.isNotNull())).watch();
 
   Future<BookReviewRow?> bookReview(int documentId) => (select(
     bookReviews,

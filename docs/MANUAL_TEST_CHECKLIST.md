@@ -32,6 +32,12 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
 - [ ] Sort (recent, title, progress), search by title, rename, finish-by date
       and delete (with confirmation) all work.
 
+- [ ] The filter row scrolls sideways and starts at the correct side in Arabic.
+- [ ] New collection; add a book to two collections from its options menu;
+      each shows it. Rename and delete a collection: its books stay.
+- [ ] "Mark as finished" moves the book to Finished and shows it on its card.
+- [ ] Collections and finished books survive a backup and restore.
+
 ## 2. Reading
 
 - [ ] Page mode: swipe turns pages in both directions; "book" and "slide"

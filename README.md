@@ -86,7 +86,7 @@ plugin failed to load without it). Everything else is Dart.
 
 ```text
 lib/
-  core/            database (Drift schema v6 + migrations), theme, l10n, storage, zoom maths
+  core/            database (Drift schema v7 + migrations), theme, l10n, storage, zoom maths
   features/
     annotation/    domain (stroke, codec, history, eraser, lasso geometry) ← no Flutter UI
                    input (pointer policy, palm rejection), painter, data (repo, write-behind),
@@ -133,8 +133,8 @@ document + page), `saved_words` (unique folded form, meaning, note, sentence,
 book/page, review schedule, English definition; kept when a book is deleted),
 `notes`, `study_cards` (question, answer, book/page, review schedule; kept when a
 book is deleted), `book_reviews` (summary and finished date per book; deleted
-with it).
-Migrations are tested from the real older schemas (v1, v2, v3) to v6.
+with it), `collections` and `collection_books` (a book can be in several).
+Migrations are tested from the real older schemas (v1, v2, v3) to v7.
 
 **Dictionary data:** `tool/build_dictionary.py` builds
 `assets/dictionary/wordnet.sqlite.gz` (8 MB; unpacked to app storage on first
@@ -166,6 +166,9 @@ rotated page.
   corrupt file, password-protected (asked each time, never stored; wrong
   password re-prompts), files over 200 MB (asks first), over 2 GB (refused),
   zero pages.
+- **Organising the library:** filter by Reading, Not started or Finished
+  (marked by you), and group books in collections. A book can be in several;
+  deleting a collection keeps its books.
 - **Reader:** page mode (LTR/RTL per document, defaulting from the PDF's
   `/Direction`) and continuous mode. Pinch and double-tap zoom, fit page / fit
   width, full screen, page indicator ("5 من 7"), go to page, contents (PDF
@@ -260,7 +263,7 @@ in another location, set `region` on `onDocumentWritten` in
 
 ## Tests
 
-`flutter test` runs **308 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
+`flutter test` runs **312 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
 
 - annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
   eraser, lasso select/transform, zoom maths;
@@ -293,6 +296,7 @@ in another location, set `region` on `onDocumentWritten` in
 - reading progress (dwell, rapid swipes, duplicates, background, covered
   screens, midnight split, timezone change, DST, streaks, weekly/monthly
   reports, goal snapshots, per-book plan);
+- library filters and collections: names, membership, deleting, and the screen;
 - study: hidden words (English, Arabic), text under highlights, card schedule,
   what survives deleting a book, backup and restore, the finished-book screen on
   a real PDF, and the ways into it from the reader;
