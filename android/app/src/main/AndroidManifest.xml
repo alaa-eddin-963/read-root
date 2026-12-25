@@ -59,6 +59,15 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
         </receiver>
+        <!-- Crash reports stay off until the app has read the user's choice. -->
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false"/>
+        <!-- Only failures are reported: Firebase would also log every app
+             start, which the switch in Settings does not mention. -->
+        <meta-data
+            android:name="firebase_sessions_enabled"
+            android:value="false"/>
         <!-- Push notifications for friends' nudges (FCM). The channel is
              created in MainActivity; the icon must be monochrome. -->
         <meta-data

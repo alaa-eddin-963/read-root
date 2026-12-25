@@ -245,6 +245,15 @@ friends. The `pushNudge` function and the rules are deployed.
 - [ ] Changing the app language changes the language of the next
       notification.
 
+## 7e. Crash reports (release build)
+
+- [ ] The switch is in Settings → About, on by default, and its text reads
+      well in Arabic and English.
+- [ ] A crash shows up in the Firebase console under Crashlytics after the app
+      is opened again, with the device model and a readable place in the code.
+- [ ] With the switch off, a crash sends nothing; turning it on later does not
+      send the old one.
+
 ## 8. UI
 
 - [ ] Language: "Device" follows the tablet's language; Arabic and English

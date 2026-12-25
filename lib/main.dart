@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -10,6 +11,7 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/app_restart.dart';
+import 'core/crash/crash_reports.dart';
 import 'core/l10n/l10n.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/app_storage.dart';
@@ -37,6 +39,7 @@ Future<void> main() async {
     ..maximumSize = 120
     ..maximumSizeBytes = 48 << 20;
   await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+  final prefs = await SharedPreferences.getInstance();
   await pdfrxFlutterInitialize();
   try {
     await Firebase.initializeApp(
@@ -46,7 +49,11 @@ Future<void> main() async {
     // The app works fully offline; only accounts and cloud backup need it.
     debugPrint('Firebase unavailable: $e');
   }
-  final prefs = await SharedPreferences.getInstance();
+  final crashes = CrashReports(
+    // Not from debug and test builds.
+    kReleaseMode ? const FirebaseCrashSink() : null,
+  )..listen();
+  await crashes.setEnabled(crashReportsAllowed(prefs));
   final storage = AppStorage(await getApplicationDocumentsDirectory());
   await storage.ensureDirs();
   await storage.cleanIncoming();
@@ -56,6 +63,7 @@ Future<void> main() async {
         overrides: [
           sharedPrefsProvider.overrideWithValue(prefs),
           appStorageProvider.overrideWithValue(storage),
+          crashReportsProvider.overrideWithValue(crashes),
         ],
         child: const ReadRootApp(),
       ),
@@ -133,6 +141,10 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
       // After the frame, so a new language is already in use.
       (_, _) =>
           WidgetsBinding.instance.addPostFrameCallback((_) => _planReminder()),
+    );
+    ref.listenManual(
+      settingsProvider.select((s) => s.crashReports),
+      (_, allowed) => ref.read(crashReportsProvider).setEnabled(allowed),
     );
     final push = ref.read(pushMessagingProvider);
     _nudgeTaps = push.nudgeTaps().listen((_) => _openFriends());

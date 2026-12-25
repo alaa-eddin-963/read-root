@@ -456,13 +456,27 @@ class SettingsScreen extends ConsumerWidget {
               ),
 
               section(context.t('حول التطبيق', 'About')),
+              SwitchListTile(
+                secondary: const Icon(Icons.bug_report_outlined),
+                title: Text(
+                  context.t('إرسال تقارير الأعطال', 'Send crash reports'),
+                ),
+                subtitle: Text(
+                  context.t(
+                    'عند حدوث عطل يُرسل نوعه ومكانه في التطبيق وطراز الجهاز إلى المطوّر عبر Google Firebase. لا يُرسل محتوى كتبك ولا ملاحظاتك ولا كلماتك.',
+                    'When something fails, the kind of error, where in the app it happened and the device model go to the developer through Google Firebase. The contents of your books, notes and words are not sent.',
+                  ),
+                ),
+                value: s.crashReports,
+                onChanged: (v) => n.update(s.copyWith(crashReports: v)),
+              ),
               ListTile(
                 leading: const Icon(Icons.shield_outlined),
                 title: Text(context.t('خصوصيتك', 'Your privacy')),
                 subtitle: Text(
                   context.t(
-                    'يعمل التطبيق دون إنترنت. ملفاتك وكتابتك تبقى على هذا الجهاز، ولا يُعدَّل ملف PDF الأصلي أبداً.',
-                    'Works fully offline. Your files and ink stay on this device, and the original PDF is never modified.',
+                    'يعمل التطبيق دون إنترنت. ملفات PDF تبقى على هذا الجهاز، ولا تغادره كتابتك وملاحظاتك وكلماتك إلا إذا فعّلت النسخ السحابي. ولا يُعدَّل ملف PDF الأصلي أبداً.',
+                    'Works offline. Your PDFs stay on this device; your ink, notes and words leave it only if you turn on cloud backup. The original PDF is never modified.',
                   ),
                 ),
               ),
