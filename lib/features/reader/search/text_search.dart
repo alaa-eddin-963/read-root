@@ -66,6 +66,10 @@ class PdfSearchController extends ChangeNotifier {
   List<SearchMatch> _matches = const [];
   int _current = -1;
   int _searchedPages = 0;
+  final _found = <int, List<SearchMatch>>{};
+
+  /// Searched pages that are pictures nobody has read the text of.
+  final _scans = <int>{};
   bool _running = false;
   int _gen = 0;
 
@@ -86,6 +90,13 @@ class PdfSearchController extends ChangeNotifier {
   bool get noTextLayer =>
       !_running && _searchedPages == doc.pages.length && _pagesWithText == 0;
 
+  /// True if the whole document was searched and most of it is scanned pages
+  /// whose text has not been read.
+  bool get mostlyUnread =>
+      !_running &&
+      _searchedPages == doc.pages.length &&
+      _scans.length * 2 > doc.pages.length;
+
   List<SearchMatch> matchesOn(int page) => [
     for (final m in _matches)
       if (m.page == page) m,
@@ -100,6 +111,8 @@ class PdfSearchController extends ChangeNotifier {
     _current = -1;
     _searchedPages = 0;
     _pagesWithText = 0;
+    _found.clear();
+    _scans.clear();
     if (_query.isEmpty) {
       _running = false;
       notifyListeners();
@@ -109,34 +122,49 @@ class PdfSearchController extends ChangeNotifier {
     notifyListeners();
 
     final n = doc.pages.length;
-    final found = <SearchMatch>[];
     var lastNotify = DateTime.now();
     for (var k = 0; k < n; k++) {
       final i = (startPage + k) % n;
       final text = await texts.get(i);
       if (gen != _gen) return; // superseded
       _searchedPages++;
-      if (text != null && !text.isEmpty) {
-        _pagesWithText++;
-        for (final (s, e) in findMatches(text.text, _query)) {
-          final end = e.clamp(s, text.charRects.length);
-          final rects = mergeLineRects(text.charRects.sublist(s, end));
-          if (rects.isNotEmpty) found.add(SearchMatch(i, rects));
-        }
-      }
+      _look(i, text);
       final now = DateTime.now();
       if (now.difference(lastNotify) > const Duration(milliseconds: 150) ||
           k == n - 1) {
         lastNotify = now;
-        _publish(found);
+        _publish();
       }
     }
     _running = false;
-    _publish(found);
+    _publish();
   }
 
-  void _publish(List<SearchMatch> found) {
-    final sorted = [...found]..sort((a, b) => a.page.compareTo(b.page));
+  void _look(int i, PageText? text) {
+    texts.isScan(i, text) ? _scans.add(i) : _scans.remove(i);
+    if (text == null || text.isEmpty) return;
+    _pagesWithText++;
+    _found[i] = [
+      for (final (s, e) in findMatches(text.text, _query))
+        if (mergeLineRects(
+              text.charRects.sublist(s, e.clamp(s, text.charRects.length)),
+            )
+            case final rects when rects.isNotEmpty)
+          SearchMatch(i, rects),
+    ];
+  }
+
+  /// The scanned page [i] has now been read: looks for the query there too.
+  void pageRead(int i, PageText text) {
+    if (_query.isEmpty) return;
+    _look(i, text);
+    _publish();
+  }
+
+  void _publish() {
+    final sorted = [
+      for (final i in _found.keys.toList()..sort()) ..._found[i]!,
+    ];
     final cur = current;
     _matches = sorted;
     if (cur == null) {

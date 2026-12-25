@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../../core/utils/app_storage.dart';
+import '../../../core/utils/side_database.dart';
 import '../../../core/utils/text_fold.dart';
 import '../domain/snippet.dart';
 
@@ -35,50 +36,21 @@ class TextIndex {
   TextIndex(this.file);
   final File file;
 
-  /// Raise to make every book be read again.
-  static const _version = 1;
+  late final _side = SideDatabase(
+    file,
+    version: 1, // raise to make every book be read again
+    schema: '''
+      DROP TABLE IF EXISTS books;
+      DROP TABLE IF EXISTS pages;
+      CREATE TABLE books (hash TEXT PRIMARY KEY, done INTEGER NOT NULL);
+      -- folded comes before body, so that a search does not read body.
+      CREATE TABLE pages (hash TEXT NOT NULL, page INTEGER NOT NULL,
+        folded TEXT NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY (hash, page));
+    ''',
+  );
 
-  Database? _opened;
-
-  Database get _db => _opened ??= _open();
-
-  Database _open() {
-    try {
-      return _openFile();
-    } on SqliteException catch (e) {
-      debugPrint('Starting the text index over: $e');
-      for (final suffix in ['', '-wal', '-shm']) {
-        final f = File('${file.path}$suffix');
-        if (f.existsSync()) f.deleteSync();
-      }
-      return _openFile();
-    }
-  }
-
-  Database _openFile() {
-    file.parent.createSync(recursive: true);
-    final db = sqlite3.open(file.path);
-    try {
-      db.execute('PRAGMA journal_mode = WAL');
-      db.execute('PRAGMA synchronous = NORMAL');
-      if (db.userVersion != _version) {
-        db.execute('''
-          DROP TABLE IF EXISTS books;
-          DROP TABLE IF EXISTS pages;
-          CREATE TABLE books (hash TEXT PRIMARY KEY, done INTEGER NOT NULL);
-          -- folded comes before body, so that a search does not read body.
-          CREATE TABLE pages (hash TEXT NOT NULL, page INTEGER NOT NULL,
-            folded TEXT NOT NULL, body TEXT NOT NULL,
-            PRIMARY KEY (hash, page));
-        ''');
-        db.userVersion = _version;
-      }
-      return db;
-    } catch (_) {
-      db.close();
-      rethrow;
-    }
-  }
+  Database get _db => _side.db;
 
   /// How many pages of [hash] have been read, from the first.
   int pagesDone(String hash) {
@@ -92,14 +64,7 @@ class TextIndex {
     db.execute('BEGIN');
     try {
       for (final (i, text) in texts.indexed) {
-        final folded = FoldedText(text, collapseSpaces: true).text.trim();
-        if (folded.isEmpty) continue;
-        db.execute('INSERT OR REPLACE INTO pages VALUES (?, ?, ?, ?)', [
-          hash,
-          from + i,
-          folded,
-          text,
-        ]);
+        _put(hash, from + i, text);
       }
       db.execute('INSERT OR REPLACE INTO books VALUES (?, ?)', [
         hash,
@@ -112,8 +77,28 @@ class TextIndex {
     }
   }
 
+  void _put(String hash, int page, String text) {
+    final folded = FoldedText(text, collapseSpaces: true).text.trim();
+    if (folded.isEmpty) return;
+    _db.execute('INSERT OR REPLACE INTO pages VALUES (?, ?, ?, ?)', [
+      hash,
+      page,
+      folded,
+      text,
+    ]);
+  }
+
+  /// Replaces the text of one page: a scanned one that has now been read.
+  void putPage(String hash, int page, String text) {
+    try {
+      _put(hash, page, text);
+    } on SqliteException catch (e) {
+      debugPrint('Page not added to the search: $e');
+    }
+  }
+
   void remove(String hash) {
-    if (_opened == null && !file.existsSync()) return;
+    if (!_side.exists) return;
     try {
       _db.execute('DELETE FROM pages WHERE hash = ?', [hash]);
       _db.execute('DELETE FROM books WHERE hash = ?', [hash]);
@@ -144,10 +129,7 @@ class TextIndex {
     return Isolate.run(() => _pagesOf(path, hash, query));
   }
 
-  void close() {
-    _opened?.close();
-    _opened = null;
-  }
+  void close() => _side.close();
 }
 
 T _reading<T>(String path, T Function(Database db) read) {

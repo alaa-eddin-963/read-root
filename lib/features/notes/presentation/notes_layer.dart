@@ -42,46 +42,49 @@ class NotesLayer extends ConsumerWidget {
     final notes = ref.watch(pageNotesProvider((doc: documentId, page: page)));
     if (!visible || notes.isEmpty) return const SizedBox.shrink();
     // Icons go outside the page's text, so its area is needed.
-    return FutureBuilder<PageText?>(
-      future: texts.get(page),
-      initialData: texts.peek(page),
-      builder: (context, snapshot) {
-        final text = textBounds(snapshot.data?.charRects ?? const []);
-        return LayoutBuilder(
-          builder: (context, box) {
-            final size = box.biggest;
-            return ValueListenableBuilder<double>(
-              valueListenable: zoom,
-              builder: (context, z, _) {
-                final spots = noteIconSpots(
-                  notes,
-                  size,
-                  iconSize / z,
-                  text: text,
-                );
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    IgnorePointer(
-                      child: CustomPaint(
-                        painter: _PassagePainter(notes: notes, zoom: z),
-                      ),
-                    ),
-                    for (var i = 0; i < notes.length; i++)
-                      Positioned.fromRect(
-                        rect: spots[i],
-                        child: _NoteIcon(
-                          note: notes[i],
-                          onTap: () => onOpen(notes[i]),
+    return ListenableBuilder(
+      listenable: texts,
+      builder: (context, _) => FutureBuilder<PageText?>(
+        future: texts.get(page),
+        initialData: texts.peek(page),
+        builder: (context, snapshot) {
+          final text = textBounds(snapshot.data?.charRects ?? const []);
+          return LayoutBuilder(
+            builder: (context, box) {
+              final size = box.biggest;
+              return ValueListenableBuilder<double>(
+                valueListenable: zoom,
+                builder: (context, z, _) {
+                  final spots = noteIconSpots(
+                    notes,
+                    size,
+                    iconSize / z,
+                    text: text,
+                  );
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(
+                        child: CustomPaint(
+                          painter: _PassagePainter(notes: notes, zoom: z),
                         ),
                       ),
-                  ],
-                );
-              },
-            );
-          },
-        );
-      },
+                      for (var i = 0; i < notes.length; i++)
+                        Positioned.fromRect(
+                          rect: spots[i],
+                          child: _NoteIcon(
+                            note: notes[i],
+                            onTap: () => onOpen(notes[i]),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

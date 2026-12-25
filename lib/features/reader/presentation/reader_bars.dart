@@ -5,6 +5,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../bookmarks/bookmark_providers.dart';
 import '../../library/domain/document.dart';
+import '../../ocr/data/book_ocr.dart';
 import '../search/text_search.dart';
 
 /// Slides a bar in or out without changing its widget structure.
@@ -74,6 +75,8 @@ class ReaderTopBar extends ConsumerWidget {
     required this.onNext,
     required this.onSettings,
     required this.onStudy,
+    required this.ocr,
+    required this.onReadScans,
     required this.onExportPdf,
     required this.onExportJson,
     required this.onRestoreJson,
@@ -86,6 +89,8 @@ class ReaderTopBar extends ConsumerWidget {
   final bool thumbnailsOpen;
   final VoidCallback onGoTo, onSearch, onContents, onDisplay, onThumbnails;
   final VoidCallback onFit, onFullscreen, onPrev, onNext, onSettings;
+  final BookOcr ocr;
+  final VoidCallback onReadScans;
   final VoidCallback onStudy, onExportPdf, onExportJson, onRestoreJson;
 
   @override
@@ -224,6 +229,21 @@ class ReaderTopBar extends ConsumerWidget {
                 context.t('دراسة هذا الكتاب', 'Study this book'),
                 onStudy,
               ),
+              if (ocr.available)
+                _item(
+                  context,
+                  Icons.document_scanner_outlined,
+                  ocr.whole
+                      ? context.t(
+                          'إيقاف قراءة الصفحات الممسوحة (${context.ofCount(ocr.pagesDone, pageCount)})',
+                          'Stop reading scanned pages (${context.ofCount(ocr.pagesDone, pageCount)})',
+                        )
+                      : context.t(
+                          'قراءة نص الصفحات الممسوحة',
+                          'Read text in scanned pages',
+                        ),
+                  onReadScans,
+                ),
               const PopupMenuDivider(),
               _item(
                 context,
@@ -284,6 +304,8 @@ class ReaderSearchBar extends StatefulWidget {
   const ReaderSearchBar({
     super.key,
     required this.controller,
+    required this.ocr,
+    required this.onReadScans,
     required this.onSubmit,
     required this.onNext,
     required this.onPrevious,
@@ -292,6 +314,10 @@ class ReaderSearchBar extends StatefulWidget {
   });
 
   final PdfSearchController controller;
+  final BookOcr ocr;
+
+  /// Has the whole book's scanned pages read.
+  final VoidCallback onReadScans;
   final ValueChanged<String> onSubmit;
   final VoidCallback onNext, onPrevious, onClose;
 
@@ -337,10 +363,25 @@ class _ReaderSearchBarState extends State<ReaderSearchBar> {
     final c = widget.controller;
     return _BarShell(
       child: ListenableBuilder(
-        listenable: c,
+        listenable: Listenable.merge([c, widget.ocr]),
         builder: (context, _) {
-          final status = c.query.isEmpty
+          final ocr = widget.ocr;
+          final offer = ocr.available && !ocr.whole && c.mostlyUnread;
+          final reading = ocr.whole
+              ? context.t(
+                  'قُرئت ${context.ofCount(ocr.pagesDone, ocr.pageCount)} من الصفحات',
+                  'Reading pages: ${context.ofCount(ocr.pagesDone, ocr.pageCount)}',
+                )
+              : null;
+          final found = c.query.isEmpty
               ? ''
+              : reading != null && c.matches.isEmpty
+              ? ''
+              : offer
+              ? context.t(
+                  'صفحات هذا الكتاب ممسوحة ضوئياً ولم يُقرأ نصها بعد',
+                  'This book is scanned and its text has not been read yet',
+                )
               : c.noTextLayer
               ? context.t(
                   'لا يحتوي هذا الملف على نص قابل للبحث (صفحات ممسوحة ضوئياً)',
@@ -351,6 +392,7 @@ class _ReaderSearchBarState extends State<ReaderSearchBar> {
                     ? context.t('جارٍ البحث…', 'Searching…')
                     : context.t('لا توجد نتائج', 'No results'))
               : context.ofCount(c.currentIndex + 1, c.matches.length);
+          final status = [if (found.isNotEmpty) found, ?reading].join('\n');
           return Row(
             children: [
               IconButton(
@@ -394,6 +436,11 @@ class _ReaderSearchBarState extends State<ReaderSearchBar> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
+              if (offer)
+                TextButton(
+                  onPressed: widget.onReadScans,
+                  child: Text(context.t('اقرأ النص', 'Read text')),
+                ),
               IconButton(
                 tooltip: context.t('النتيجة السابقة', 'Previous result'),
                 onPressed: c.matches.isEmpty ? null : widget.onPrevious,

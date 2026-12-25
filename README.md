@@ -28,7 +28,7 @@ Outputs: `build/app/outputs/flutter-apk/`:
 | File | For |
 | --- | --- |
 | `app-release.apk` | any device (all ABIs) |
-| `app-arm64-v8a-release.apk` (~52 MB) | **Galaxy Tab S8+** and other 64-bit ARM devices |
+| `app-arm64-v8a-release.apk` (~72 MB) | **Galaxy Tab S8+** and other 64-bit ARM devices |
 | `app-armeabi-v7a-release.apk`, `app-x86_64-release.apk` | older ARM / emulators |
 
 > The first build downloads the PDFium binary (`pdfium_dart` build hook,
@@ -56,12 +56,14 @@ Install on the tablet: `adb install -r build/app/outputs/flutter-apk/app-arm64-v
 | google_mlkit_translation (+ commons) | 0.15.1 | MIT (plugin); Google ML Kit SDK under Google's ML Kit terms | on-device English↔Arabic translation |
 | sqlite3 | 3.5.2 | MIT | reads the offline dictionary |
 | google_mlkit_digital_ink_recognition | 0.16.1 | MIT (plugin); Google ML Kit SDK under Google's ML Kit terms | handwriting to text |
+| [Tesseract4Android](https://github.com/adaptech-cz/Tesseract4Android) (Tesseract 5.5.1, Leptonica) | 4.9.0 | Apache-2.0 / BSD-2-Clause | text in scanned pages, Arabic and English; from JitPack |
+| Tesseract models `ara`, `eng` (tessdata_fast) | main | Apache-2.0 (notice bundled in the APK) | what Tesseract reads with, 5.5 MB |
 | Princeton WordNet 3.0 (data) | 3.0 | WordNet licence (permissive; notice bundled in the APK) | offline English definitions, examples, synonyms |
 
 Dev: drift_dev, build_runner, flutter_lints (MIT/BSD). The app has no in-app
 licence page (removed on purpose). The notices still ship inside the APK:
 Flutter's generated `assets/flutter_assets/NOTICES.Z` (every transitive
-licence) and `assets/dictionary/WORDNET_LICENSE.txt`.
+licence), `assets/dictionary/WORDNET_LICENSE.txt` and `assets/tessdata/LICENSE`.
 
 **Why pdfrx:** actively maintained (2.4.x in 2026), supports Flutter ≥ 3.41,
 MIT licensed, Android-native PDFium with rendering on a background worker,
@@ -79,7 +81,9 @@ those apps grant.
 `ACTION_SEND`, `ACTION_SEND_MULTIPLE`) over the `readroot/incoming` channel.
 `DailyReminder.kt` keeps the messages the Dart side wrote for the coming days,
 sets inexact alarms for the next one only and shows the notification
-(`readroot/reminder`). `MainActivity.kt` hosts the third one (`readroot/translate`): opening Google Translate's panel (`ACTION_PROCESS_TEXT`,
+(`readroot/reminder`). `PageOcr.kt` reads the picture of a scanned page with
+Tesseract on a background thread (`readroot/ocr`); its models are copied from
+the APK to private storage on first use. `MainActivity.kt` hosts the last one (`readroot/translate`): opening Google Translate's panel (`ACTION_PROCESS_TEXT`,
 which Flutter cannot send; falls back to translate.google.com) and reading back
 its result when it returns one; speaking a word with Android `TextToSpeech`; and
 registering the ML Kit plugins explicitly. `android/app/proguard-rules.pro`
@@ -101,6 +105,7 @@ lib/
     export/        vector PDF export, JSON backup/restore
     reading_progress/  tracker (pure, injectable clock), stats, dashboard, reports, history
     reminder/      daily reminder: what to say on the coming days, settings
+    ocr/           text in scanned pages: reading them, what was read
     search/        search over titles, notes, words and book text; the text index
     study/         study cards, finished-book review, card review session
     bookmarks/, settings/
@@ -180,13 +185,20 @@ rotated page.
   page with the text marked. The first search reads each book once and keeps
   its text in `book_text.sqlite`, which is in no backup and can be rebuilt.
   Password-protected books are left out, because their text would be stored
-  without protection. Handwriting and scanned pages are not searched.
+  without protection. Scanned pages are found once their text was read (below);
+  handwriting is not searched.
+- **Text in scanned pages (OCR):** a scanned page is read when it is opened, on
+  the device, in Arabic and English. After that, word tapping, translation, notes,
+  highlights and search work on it as on any page. "Read text in scanned pages"
+  (reader menu, or the offer when searching) reads the whole book while it is
+  open and carries on the next time. What was read is kept in `ocr_text.sqlite`,
+  in no backup; for password-protected books only until they are closed.
 - **Reader:** page mode (LTR/RTL per document, defaulting from the PDF's
   `/Direction`) and continuous mode. Pinch and double-tap zoom, fit page / fit
   width, full screen, page indicator ("5 من 7"), go to page, contents (PDF
   outline), bookmarks, page thumbnail strip, last position remembered, keyboard
   arrows / PageUp / PageDown. "Book" or "slide" page turn. Text search with
-  highlights and next/previous; scanned PDFs show a "no searchable text" message.
+  highlights and next/previous; a scanned book offers to read its text first.
   Pages render lazily at the size needed (bucketed), neighbours are pre-rendered,
   a sharp region render appears once zoom settles, and the bitmap cache has a hard
   192 MB budget. Mixed page sizes and orientations work.
@@ -227,7 +239,7 @@ rotated page.
   edit/delete, flashcard review with spaced repetition (Again / Knew it /
   Easy; the back shows meaning and definition), CSV export (Excel/Anki).
   Google Translate remains available from the card for a second opinion.
-  Scanned pages have no text: type the word instead.
+  Where no text is found, type the word instead.
 - **Study:** "Study this book" (reader menu, library menu, or the offer on
   reaching the last page of a book that was really read) shows a summary to
   write from memory and the book's highlighted sentences, notes and saved words.
@@ -235,7 +247,7 @@ rotated page.
   sentence with hidden words. Cards come back after 1 day, 3 days, about a week
   and so on; forgotten ones sooner. The library's Study button shows how many
   are due. All offline, and part of the backups. Highlights on scanned pages
-  have no text and are not listed.
+  are listed once the page's text was read.
 - **Rainbow temporary marker:** a rainbow swatch for تحديد حر; the colours
   flow along the stroke, which still fades away and is never saved.
 - Light/dark themes, Arabic RTL and English; by default the app follows the
@@ -280,7 +292,7 @@ in another location, set `region` on `onDocumentWritten` in
 
 ## Tests
 
-`flutter test` runs **329 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
+`flutter test` runs **342 tests**, all passing (Flutter 3.44.1, Windows host, real PDFium), including:
 
 - annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
   eraser, lasso select/transform, zoom maths;
@@ -291,6 +303,9 @@ in another location, set `region` on `onDocumentWritten` in
   metadata, corrupt / not-PDF / empty / zero-page / too large, **real
   RC4-encrypted PDFs** (wrong then right password; cancel);
 - vector export rendered back with PDFium, including a rotated page;
+- text in scanned pages with a stand-in for Tesseract: order, resuming, failures,
+  protected books, search results as pages are read (Tesseract itself is in the
+  manual checklist);
 - search (Arabic folding, real-PDF hits, scanned-PDF message), JSON backup,
   render cache budget, continuous layout with mixed page sizes;
 - **reader widget tests with real pointer events** on a real 3-page PDF of
@@ -341,8 +356,13 @@ The manual checklist for the physical device is in
   adds a grace period around pen activity. No software can guarantee it.
 - **Text search** depends on the PDF's text layer. Arabic extraction quality
   depends on the PDF's font encoding (some Arabic PDFs extract presentation
-  forms or reversed text, which then won't match). Scanned PDFs have no text
-  (the app says so).
+  forms or reversed text, which then won't match). Such pages are not
+  read as scans, because they do have text.
+- **Scanned pages:** reading makes mistakes, more on faint, tilted or decorated
+  pages and with diacritics. Only the box of a whole word is known, so a mark on
+  part of a word is approximate. Handwriting and languages other than Arabic and
+  English are not read. A page with 20 or more letters of its own text is not
+  read, even if most of it is a picture.
 - **Encrypted PDFs:** the password is asked every time the file is opened and
   kept in memory only while it is open, so that export can reopen it. Exporting
   an encrypted file writes a copy without its encryption, because PDFium cannot

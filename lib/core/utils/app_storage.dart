@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 /// * `incoming/`: partial copies while an import is in progress.
 /// * `book_text.sqlite`: text of the books for searching; can be rebuilt, so
 ///   it is in no backup.
+/// * `ocr_text.sqlite`: text read from scanned pages; in no backup either.
 class AppStorage {
   AppStorage(this.root);
   final Directory root;
@@ -29,6 +30,7 @@ class AppStorage {
   File get databaseFile => File(p.join(root.path, 'read_root.sqlite'));
 
   File get textIndexFile => File(p.join(root.path, 'book_text.sqlite'));
+  File get ocrFile => File(p.join(root.path, 'ocr_text.sqlite'));
 
   Future<void> ensureDirs() async {
     for (final d in [pdfDir, thumbDir, incomingDir]) {

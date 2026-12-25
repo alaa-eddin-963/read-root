@@ -50,6 +50,21 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
 - [ ] Notes and saved words are found; a word without a book opens its card.
 - [ ] A password-protected book is counted as not searched.
 
+## 1c. Text in scanned pages
+
+- [ ] Open a real scanned Arabic book: a few seconds after a page opens, the
+      word tool picks the right word, and turning pages stays smooth meanwhile.
+- [ ] The same with an English book and one that mixes both.
+- [ ] Note tool and highlighter follow the lines of the scan.
+- [ ] Search in it: the app offers "Read text"; progress is shown, results
+      appear as pages are read, and the marks sit on the words.
+- [ ] Close the book halfway and open it again: it carries on. The menu can
+      stop it. Note how long 100 pages take and how warm the tablet gets.
+- [ ] Search everything finds words of the book that was read.
+- [ ] A password-protected scan: words work while it is open; Search everything
+      never shows its text.
+- [ ] All of this in a release build, and in airplane mode.
+
 ## 2. Reading
 
 - [ ] Page mode: swipe turns pages in both directions; "book" and "slide"
@@ -63,8 +78,8 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
 - [ ] Fit page / fit width; full screen; tap toggles the bars.
 - [ ] Mixed-size PDF: every page has its own shape, in both modes.
 - [ ] Contents (outline), bookmarks, page strip, go to page.
-- [ ] Search finds words and steps through hits; a scanned PDF shows the
-      "no searchable text" message.
+- [ ] Search finds words and steps through hits; a scanned PDF offers
+      to read its text (section 1c).
 - [ ] Rotate the tablet in both modes: layout follows, ink stays aligned.
 - [ ] Close and reopen the book: it returns to the last page.
 - [ ] Turn 50 pages quickly: no stutter, memory stays stable.

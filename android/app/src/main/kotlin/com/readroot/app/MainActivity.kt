@@ -16,9 +16,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Hosts three small platform channels: PDFs opened from other apps
- * ([IncomingPdfs]), the daily reminder ([ReminderChannel]) and "Translate"
- * for a saved word.
+ * Hosts four small platform channels: PDFs opened from other apps
+ * ([IncomingPdfs]), the daily reminder ([ReminderChannel]), text in scanned
+ * pages ([PageOcr]) and "Translate" for a saved word.
  *
  * Flutter cannot send Android's ACTION_PROCESS_TEXT intent itself. That
  * intent is what opens Google Translate's floating "tap to translate" panel
@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var translateResult: MethodChannel.Result? = null
     private val incoming by lazy { IncomingPdfs(contentResolver) }
     private val reminder by lazy { ReminderChannel(this) }
+    private val ocr by lazy { PageOcr(applicationContext) }
 
     override fun onStart() {
         super.onStart()
@@ -93,6 +94,7 @@ class MainActivity : FlutterActivity() {
         }
         incoming.attach(flutterEngine.dartExecutor.binaryMessenger)
         reminder.attach(flutterEngine.dartExecutor.binaryMessenger)
+        ocr.attach(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "readroot/translate")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -145,6 +147,7 @@ class MainActivity : FlutterActivity() {
         speech = null
         incoming.close()
         reminder.close()
+        ocr.close()
         super.onDestroy()
     }
 

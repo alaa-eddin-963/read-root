@@ -86,7 +86,6 @@ class _AnnotationLayerState extends ConsumerState<AnnotationLayer>
   // Page text for snapped highlights; loaded on the first highlighter stroke
   // (usually ready before the pen lifts).
   PageText? _text;
-  bool _textRequested = false;
 
   // note: where the pick started (page space)
   Offset _noteStart = Offset.zero;
@@ -439,8 +438,7 @@ class _AnnotationLayerState extends ConsumerState<AnnotationLayer>
 
   void _requestText() {
     final load = widget.loadText;
-    if (_textRequested || load == null) return;
-    _textRequested = true;
+    if (load == null) return;
     load().then((t) {
       if (mounted) _text = t;
     });
@@ -495,7 +493,7 @@ class _AnnotationLayerState extends ConsumerState<AnnotationLayer>
     // The text may still be loading when a quick tap ends.
     var text = _text;
     final load = widget.loadText;
-    if (text == null && load != null) {
+    if ((text == null || text.isEmpty) && load != null) {
       text = await load();
       if (!mounted) return;
       _text = text;
