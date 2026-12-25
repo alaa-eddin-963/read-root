@@ -4,15 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../pdf/password_dialog.dart';
+import '../data/incoming_pdfs.dart';
 import '../data/library_providers.dart';
 import '../data/pdf_importer.dart';
 
 /// Files above this size ask for confirmation first (copying takes a while
 /// and uses storage space).
 const int kLargeFileBytes = 200 * 1024 * 1024;
-
-/// A PDF the user picked.
-typedef PickedPdf = ({String name, int? size, Stream<List<int>> bytes});
 
 /// Picks one PDF with the system document picker; null when cancelled.
 /// Overridable for tests.
@@ -27,7 +25,7 @@ final pdfPickerProvider = Provider<Future<PickedPdf?> Function()>(
     return (
       name: f.name,
       size: f.lengthSync() ?? await f.length(),
-      bytes: f.readAsByteStream(),
+      open: f.readAsByteStream,
     );
   },
 );
@@ -52,7 +50,7 @@ Future<bool> pickAndRelink(
   try {
     await importer.relink(
       documentId: documentId,
-      bytes: picked.bytes,
+      bytes: picked.open(),
       sizeHint: picked.size,
     );
     return true;
@@ -84,14 +82,39 @@ Future<void> pickAndImport(
     return;
   }
   if (files.isEmpty || !context.mounted) return;
+  final picked = <PickedPdf>[
+    for (final f in files)
+      (
+        name: f.name,
+        size: f.lengthSync() ?? await f.length(),
+        open: f.readAsByteStream,
+      ),
+  ];
+  if (!context.mounted) return;
+  await importPdfs(context, ref, picked, onOpen: onOpen);
+}
 
+/// Imports [files] one after the other, showing progress and errors.
+/// [onOpen] is called when there was exactly one, if it was already in the
+/// library or [openNew] is set.
+Future<void> importPdfs(
+  BuildContext context,
+  WidgetRef ref,
+  List<PickedPdf> files, {
+  required ValueChanged<int> onOpen,
+  bool openNew = false,
+}) async {
+  if (!context.mounted) return;
   var added = 0;
   int? lastId;
   var lastWasExisting = false;
+  // Always cleared, not hidden: hiding does nothing to a message that still
+  // waits for the previous one to slide away, so a quick import would leave
+  // its progress message on screen.
   final messenger = ScaffoldMessenger.of(context);
   for (final f in files) {
     if (!context.mounted) return;
-    final size = f.lengthSync() ?? await f.length();
+    final size = f.size;
     if (size != null && size > kLargeFileBytes && context.mounted) {
       final mb = (size / (1024 * 1024)).round();
       final ok = await showDialog<bool>(
@@ -120,7 +143,7 @@ Future<void> pickAndImport(
     }
     if (!context.mounted) return;
     messenger
-      ..hideCurrentSnackBar()
+      ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
           duration: const Duration(minutes: 5),
@@ -148,12 +171,12 @@ Future<void> pickAndImport(
       final result = await ref
           .read(pdfImporterProvider)
           .import(
-            bytes: f.readAsByteStream(),
+            bytes: f.open(),
             fileName: f.name,
             sizeHint: size,
             passwordPrompt: (attempt) async {
               if (!context.mounted) return null;
-              messenger.hideCurrentSnackBar();
+              messenger.clearSnackBars();
               return showPasswordDialog(
                 context,
                 fileName: f.name,
@@ -166,12 +189,12 @@ Future<void> pickAndImport(
       if (!result.alreadyInLibrary) added++;
     } on ImportException catch (e) {
       if (context.mounted) {
-        messenger.hideCurrentSnackBar();
+        messenger.clearSnackBars();
         await _showImportError(context, f.name, e.failure);
       }
     }
   }
-  messenger.hideCurrentSnackBar();
+  messenger.clearSnackBars();
   if (!context.mounted) return;
   if (files.length == 1 && lastWasExisting && lastId != null) {
     _snack(
@@ -192,6 +215,15 @@ Future<void> pickAndImport(
         added == 1
             ? 'Added 1 file to the library.'
             : 'Added $added files to the library.',
+      ),
+    );
+    if (openNew && files.length == 1 && lastId != null) onOpen(lastId);
+  } else if (lastId != null) {
+    _snack(
+      context,
+      context.t(
+        'هذه الملفات موجودة في مكتبتك.',
+        'These files are already in your library.',
       ),
     );
   }
@@ -227,6 +259,10 @@ Future<void> _showImportError(
       'تعذر نسخ الملف. تأكد من وجود مساحة كافية ثم حاول مرة أخرى.',
       'Could not copy the file. Check free storage and try again.',
     ),
+    ImportFailure.unreadable => context.t(
+      'لم يسمح التطبيق الآخر بقراءة الملف. احفظه على الجهاز ثم استورده من هنا.',
+      'The other app did not let the file be read. Save it to the device, then import it here.',
+    ),
     ImportFailure.differentFile => context.t(
       'هذا ليس الملف نفسه الذي كتبت عليه. اختر ملف PDF الأصلي (لا يهم إن تغيّر اسمه). لم يتغيّر شيء.',
       'This is not the same file you wrote on. Choose the original PDF (a different name is fine). Nothing was changed.',
@@ -249,5 +285,5 @@ Future<void> _showImportError(
 }
 
 void _snack(BuildContext context, String text) => ScaffoldMessenger.of(context)
-  ..hideCurrentSnackBar()
+  ..clearSnackBars()
   ..showSnackBar(SnackBar(content: Text(text)));

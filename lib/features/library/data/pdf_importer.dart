@@ -12,6 +12,9 @@ import '../../pdf/pdf_engine.dart';
 import '../domain/document.dart';
 import 'thumbnail_service.dart';
 
+/// Larger files are refused.
+const int kMaxPdfBytes = 2 * 1024 * 1024 * 1024;
+
 enum ImportFailure {
   notPdf,
   corrupt,
@@ -19,6 +22,9 @@ enum ImportFailure {
   passwordCancelled,
   tooLarge,
   io,
+
+  /// The app that handed the file over did not let it be read.
+  unreadable,
 
   /// Not the file the book was imported from (see [PdfImporter.relink]).
   differentFile,
@@ -52,7 +58,7 @@ class PdfImporter {
     required this.storage,
     required this.engine,
     required this.thumbnails,
-    this.maxBytes = 2 * 1024 * 1024 * 1024,
+    this.maxBytes = kMaxPdfBytes,
   });
 
   final AppDatabase db;

@@ -70,10 +70,12 @@ sub-region rendering (sharp zoom), structured text with character boxes
 which makes true vector export possible. Verified by running it in host tests.
 
 **Permissions:** none for storage. Import uses `ACTION_OPEN_DOCUMENT`, export
-uses `ACTION_CREATE_DOCUMENT`.
+uses `ACTION_CREATE_DOCUMENT`. PDFs from other apps are read through the access
+those apps grant.
 
-**Native code:** `MainActivity.kt` hosts one small method channel
-(`readroot/translate`): opening Google Translate's panel (`ACTION_PROCESS_TEXT`,
+**Native code:** `IncomingPdfs.kt` receives PDFs from other apps (`ACTION_VIEW`,
+`ACTION_SEND`, `ACTION_SEND_MULTIPLE`) over the `readroot/incoming` channel.
+`MainActivity.kt` hosts the other one (`readroot/translate`): opening Google Translate's panel (`ACTION_PROCESS_TEXT`,
 which Flutter cannot send; falls back to translate.google.com) and reading back
 its result when it returns one; speaking a word with Android `TextToSpeech`; and
 registering the ML Kit plugins explicitly. `android/app/proguard-rules.pro`
@@ -152,7 +154,8 @@ rotated page.
 
 ## Features
 
-- **Library:** SAF import (one or several files), private copy, SHA-256 identity
+- **Library:** SAF import (one or several files), "Open with" and "Share" from
+  other apps, private copy, SHA-256 identity
   (re-import reopens the existing ink), cached first-page thumbnails, title /
   page count / last opened / progress, sort (recent, title, progress), search,
   rename, delete with confirmation, finish-by date. Errors handled: not a PDF,

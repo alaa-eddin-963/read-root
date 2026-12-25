@@ -16,7 +16,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Hosts one small platform channel: "Translate" for a saved word.
+ * Hosts two small platform channels: PDFs opened from other apps
+ * ([IncomingPdfs]) and "Translate" for a saved word.
  *
  * Flutter cannot send Android's ACTION_PROCESS_TEXT intent itself. That
  * intent is what opens Google Translate's floating "tap to translate" panel
@@ -27,10 +28,20 @@ class MainActivity : FlutterActivity() {
     private var speech: TextToSpeech? = null
     private var speechReady = false
     private var translateResult: MethodChannel.Result? = null
+    private val incoming by lazy { IncomingPdfs(contentResolver) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createNudgeChannel()
+        // Only a fresh start: a recreated activity, or one reopened from the
+        // recent apps, still carries the intent it has already handled.
+        val reopened = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !reopened) incoming.offer(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        incoming.offer(intent)
     }
 
     /**
@@ -58,6 +69,7 @@ class MainActivity : FlutterActivity() {
         if (!flutterEngine.plugins.has(GoogleMlKitTranslationPlugin::class.java)) {
             flutterEngine.plugins.add(GoogleMlKitTranslationPlugin())
         }
+        incoming.attach(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "readroot/translate")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -108,6 +120,7 @@ class MainActivity : FlutterActivity() {
         speech?.stop()
         speech?.shutdown()
         speech = null
+        incoming.close()
         super.onDestroy()
     }
 

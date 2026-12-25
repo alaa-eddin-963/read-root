@@ -21,7 +21,10 @@ import 'features/friends/data/friends_providers.dart';
 import 'features/friends/data/nudge_push.dart';
 import 'features/friends/domain/friend_summary.dart';
 import 'features/friends/presentation/friends_screen.dart';
+import 'features/library/data/incoming_pdfs.dart';
+import 'features/library/presentation/import_flow.dart';
 import 'features/library/presentation/library_screen.dart';
+import 'features/reader/presentation/reader_screen.dart';
 import 'features/settings/data/app_settings.dart';
 import 'firebase_options.dart';
 
@@ -78,6 +81,9 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
   final _announced = <String>{};
 
   StreamSubscription<void>? _nudgeTaps;
+  StreamSubscription<void>? _pdfArrivals;
+  bool _receivingPdfs = false;
+  bool _morePdfs = false;
 
   /// The paused cloud backup was already announced this session.
   bool _conflictAnnounced = false;
@@ -134,7 +140,49 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _reportRestore();
       _reportConflict();
+      _receivePdfs(); // the app was started with a PDF
     });
+    _pdfArrivals = ref
+        .read(incomingPdfsProvider)
+        .arrivals
+        .listen((_) => _receivePdfs());
+  }
+
+  /// Imports the PDFs other apps handed over ("Open with", "Share"). A
+  /// single one opens right away.
+  Future<void> _receivePdfs() async {
+    _morePdfs = true;
+    if (_receivingPdfs) return; // the loop below picks them up
+    _receivingPdfs = true;
+    try {
+      while (_morePdfs && mounted) {
+        final ctx = _navigator.currentContext;
+        if (ctx == null) return;
+        _morePdfs = false;
+        final files = await ref.read(incomingPdfsProvider).take();
+        if (files.isEmpty) continue;
+        if (!ctx.mounted) return;
+        await importPdfs(ctx, ref, files, openNew: true, onOpen: _openBook);
+      }
+    } finally {
+      _receivingPdfs = false;
+    }
+  }
+
+  void _openBook(int id) {
+    final nav = _navigator.currentState;
+    if (nav == null) return;
+    // Leave the current book and pages, so readers don't pile up. An open
+    // sheet or dialog may hold unsaved text: then open on top of it.
+    Route<void>? top;
+    nav.popUntil((r) {
+      top = r;
+      return true;
+    });
+    if (top is! PopupRoute) nav.popUntil((r) => r.isFirst);
+    nav.push(
+      MaterialPageRoute<void>(builder: (_) => ReaderScreen(documentId: id)),
+    );
   }
 
   /// Automatic backups run silently, so say when they are paused because
@@ -234,6 +282,7 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
   @override
   void dispose() {
     _nudgeTaps?.cancel();
+    _pdfArrivals?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
