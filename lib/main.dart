@@ -25,6 +25,7 @@ import 'features/library/data/incoming_pdfs.dart';
 import 'features/library/presentation/import_flow.dart';
 import 'features/library/presentation/library_screen.dart';
 import 'features/reader/presentation/reader_screen.dart';
+import 'features/reminder/data/daily_reminder.dart';
 import 'features/settings/data/app_settings.dart';
 import 'firebase_options.dart';
 
@@ -98,6 +99,7 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
     // enabled and something changed).
     void leave() {
       flush();
+      _planReminder();
       ref.read(cloudSyncProvider).maybeBackup().then((_) {
         // It can finish after the user is already back.
         if (mounted &&
@@ -124,6 +126,14 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
       settingsProvider.select((s) => s.language),
       (_, _) => ref.read(nudgePushProvider).sync(),
     );
+    ref.listenManual(
+      settingsProvider.select(
+        (s) => (s.reminder, s.reminderMinutes, s.goalPages, s.language),
+      ),
+      // After the frame, so a new language is already in use.
+      (_, _) =>
+          WidgetsBinding.instance.addPostFrameCallback((_) => _planReminder()),
+    );
     final push = ref.read(pushMessagingProvider);
     _nudgeTaps = push.nudgeTaps().listen((_) => _openFriends());
     push.launchedFromNudge().then((yes) {
@@ -141,11 +151,19 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
       _reportRestore();
       _reportConflict();
       _receivePdfs(); // the app was started with a PDF
+      _planReminder();
     });
     _pdfArrivals = ref
         .read(incomingPdfsProvider)
         .arrivals
         .listen((_) => _receivePdfs());
+  }
+
+  /// The reminder's texts are written ahead, so they are renewed whenever
+  /// the app is left with something read or reviewed.
+  void _planReminder() {
+    final ctx = mounted ? _navigator.currentContext : null;
+    if (ctx != null) ref.read(dailyReminderProvider).sync(ctx);
   }
 
   /// Imports the PDFs other apps handed over ("Open with", "Share"). A
