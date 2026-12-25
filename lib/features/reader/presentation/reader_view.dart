@@ -24,7 +24,11 @@ import '../../notes/presentation/note_sheet.dart';
 import '../../notes/presentation/notes_layer.dart';
 import '../../library/domain/document.dart';
 import '../../pdf/page_render_cache.dart';
+import '../../ocr/data/book_ocr.dart';
+import '../../ocr/data/ocr_engine.dart';
+import '../../ocr/data/ocr_store.dart';
 import '../../pdf/page_text_cache.dart';
+import '../../search/data/text_index.dart';
 import '../../pdf/pdf_page_layer.dart';
 import '../../reading_progress/data/reading_providers.dart';
 import '../../reading_progress/domain/reading_tracker.dart';
@@ -91,6 +95,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     widget.pdf,
     texts: _texts,
   );
+  late final BookOcr _ocr;
+  late final AppLifecycleListener _lifecycle;
   final _picked = ValueNotifier<PickedWord?>(null);
   late final AnnotationWriteBehind _writeBehind;
   late final ReadingTracker _tracker;
@@ -112,9 +118,66 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _writeBehind = ref.read(annotationWriteBehindProvider);
     _tracker = ref.read(readingTrackerProvider);
     unawaited(_tracker.open(_key(_page)));
+    final index = ref.read(textIndexProvider);
+    // A password-protected book's text is not stored.
+    final secret = _doc.encrypted || widget.pdf.isEncrypted;
+    _ocr = BookOcr(
+      pdf: widget.pdf,
+      texts: _texts,
+      engine: ref.read(ocrEngineProvider),
+      hash: _doc.contentHash,
+      store: secret ? null : ref.read(ocrStoreProvider),
+      onRead: (page, text) {
+        _search.pageRead(page, text);
+        if (!secret) index.putPage(_doc.contentHash, page, text.text);
+      },
+    )..visit(_page);
+    _ocr.addListener(_onOcr);
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _ocr.setPaused(true),
+      onShow: () => _ocr.setPaused(false),
+    );
     // Unpack the offline dictionary early so the first word tap is instant.
     ref.read(englishDictionaryProvider);
     if (widget.initialSearch case final q?) unawaited(_searchHere(q));
+  }
+
+  bool _readingWhole = false;
+
+  /// Says when the whole book has been read.
+  void _onOcr() {
+    final was = _readingWhole;
+    _readingWhole = _ocr.whole;
+    if (!was || _ocr.whole || !_ocr.finished || !mounted) return;
+    _say(
+      _ocr.pagesRead == 0
+          ? context.t(
+              'لا توجد صفحات ممسوحة ضوئياً لقراءتها في هذا الكتاب.',
+              'There are no scanned pages left to read in this book.',
+            )
+          : context.t(
+              'تمت قراءة الصفحات الممسوحة. يمكنك الآن البحث فيها.',
+              'The scanned pages have been read. You can search them now.',
+            ),
+    );
+  }
+
+  void _say(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+
+  void _toggleReadScans() {
+    final start = !_ocr.whole;
+    if (start) {
+      _say(
+        context.t(
+          'تُقرأ الصفحات الممسوحة على جهازك ما دام الكتاب مفتوحاً. يمكنك متابعة القراءة.',
+          'Reading the scanned pages on your device while this book is open. You can keep reading.',
+        ),
+      );
+      _readingWhole = true;
+    }
+    _ocr.setWhole(start);
   }
 
   /// Searches for [query] and stays on this page, at its first hit.
@@ -129,6 +192,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   @override
   void dispose() {
     _tracker.close();
+    _lifecycle.dispose();
+    _ocr.dispose();
     _persistPage(_page);
     _writeBehind.flush();
     _pages.dispose();
@@ -163,6 +228,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// Runs once the page has come to rest; storage work happens here so it
   /// never competes with the turning animation.
   void _onSettled(int index) {
+    _ocr.visit(index);
     _persistPage(index);
     _writeBehind.flush();
     _zoomControllers.removeWhere((p, _) => (p - index).abs() > 1);
@@ -494,6 +560,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               child: _searching
                   ? ReaderSearchBar(
                       controller: _search,
+                      ocr: _ocr,
+                      onReadScans: _toggleReadScans,
                       onSubmit: (q) => _search.search(q, startPage: _page),
                       onNext: () => _showMatch(_search.next()),
                       onPrevious: () => _showMatch(_search.previous()),
@@ -535,6 +603,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                         onNext: () => _step(1),
                         onSettings: _openSettings,
                         onStudy: _openStudy,
+                        ocr: _ocr,
+                        onReadScans: _toggleReadScans,
                         onExportPdf: () => exportAnnotatedPdf(
                           context,
                           ref,
@@ -623,9 +693,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   }
 
   /// Word tool: find the word under [point] (page space) on [page] and
-  /// offer to save it. Pages without text (scanned) open an empty form.
+  /// offer to save it. A scanned page is read first; where there is no text,
+  /// an empty form opens.
   Future<void> _onWordTap(int page, Offset point) async {
-    final text = await _texts.get(page);
+    final text = await _ocr.textOf(page);
     if (!mounted) return;
     final hit = text == null ? null : wordAt(text.text, text.charRects, point);
     _picked.value = hit == null ? null : (page: page, rects: hit.rects);
@@ -639,7 +710,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       // Translation, definitions and pronunciation in one card.
       await showWordCard(context, word: hit.word, source: source);
     } else {
-      // No text here (scanned page): type the word.
+      // No text here: type the word.
       await showSaveWordSheet(context, word: '', source: source);
     }
     if (mounted) _picked.value = null;
@@ -732,7 +803,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           zoom: zoom,
           onWordTap: (p) => _onWordTap(index, p),
           onNotePick: (p) => _onNotePick(index, p),
-          loadText: () => _texts.get(index),
+          loadText: () => _ocr.textOf(index),
         ),
         // Above the ink so its icons take taps; elsewhere it lets them by.
         NotesLayer(

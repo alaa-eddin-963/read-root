@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../library/data/library_providers.dart';
 import '../../library/domain/document.dart';
+import '../../ocr/data/ocr_store.dart';
 import '../../pdf/page_text_cache.dart';
 import '../../pdf/pdf_engine.dart';
 import 'text_index.dart';
@@ -100,7 +101,12 @@ class TextIndexer extends Notifier<IndexingState> {
     try {
       final pdf = await engine.open(path);
       try {
-        final texts = PageTextCache(pdf, capacity: 1);
+        final scans = ref.read(ocrStoreProvider);
+        final texts = PageTextCache(
+          pdf,
+          capacity: 1,
+          recognized: (page) => scans.page(d.contentHash, page),
+        );
         var batch = <String>[];
         for (var i = start; i < d.pageCount; i++) {
           batch.add((await texts.get(i))?.text ?? '');

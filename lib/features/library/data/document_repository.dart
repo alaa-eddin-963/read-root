@@ -5,17 +5,25 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/app_storage.dart';
+import '../../ocr/data/ocr_store.dart';
 import '../../search/data/text_index.dart';
 import '../../settings/data/app_settings.dart';
 import '../domain/document.dart';
 import 'thumbnail_service.dart';
 
 class DocumentRepository {
-  DocumentRepository(this._db, this._storage, this._thumbs, [this._texts]);
+  DocumentRepository(
+    this._db,
+    this._storage,
+    this._thumbs, [
+    this._texts,
+    this._scans,
+  ]);
   final AppDatabase _db;
   final AppStorage _storage;
   final ThumbnailService _thumbs;
   final TextIndex? _texts;
+  final OcrStore? _scans;
 
   Stream<List<LibraryDocument>> watchAll() => _db.watchDocuments().map(
     (rows) => [for (final r in rows) LibraryDocument.fromRow(r)],
@@ -44,6 +52,7 @@ class DocumentRepository {
   Future<void> delete(LibraryDocument d) async {
     await _db.deleteDocument(d.id);
     _texts?.remove(d.contentHash);
+    _scans?.remove(d.contentHash);
     try {
       final f = File(_storage.absolute(d.filePath));
       if (await f.exists()) await f.delete();

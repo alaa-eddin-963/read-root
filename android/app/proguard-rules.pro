@@ -18,3 +18,7 @@
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 -keep class androidx.work.impl.** { *; }
 -keep class com.google_mlkit_digital_ink_recognition.** { *; }
+
+# Tesseract: its native code looks up these classes and fields by name.
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }

@@ -36,6 +36,23 @@ class _SavedWordsLayerState extends ConsumerState<SavedWordsLayer> {
   List<Rect> _underlines = const [];
   Set<String>? _computedFor;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.texts.addListener(_onText);
+  }
+
+  @override
+  void dispose() {
+    widget.texts.removeListener(_onText);
+    super.dispose();
+  }
+
+  /// A scanned page has been read.
+  void _onText() {
+    if (_computedFor case final words? when mounted) _compute(words);
+  }
+
   /// Runs after the current build (it may call setState).
   Future<void> _compute(Set<String> words) async {
     if (!mounted || !identical(words, _computedFor)) return;

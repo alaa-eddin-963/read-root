@@ -5,6 +5,7 @@ import '../../annotation/data/annotation_providers.dart';
 import '../../annotation/domain/stroke.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/document.dart';
+import '../../ocr/data/ocr_store.dart';
 import '../../pdf/page_text_cache.dart';
 import '../../pdf/pdf_engine.dart';
 import '../domain/highlighted_text.dart';
@@ -37,6 +38,7 @@ Future<BookHighlights> loadBookHighlights(
   final annotations = ref.read(annotationRepositoryProvider);
   final engine = ref.read(pdfEngineProvider);
   final path = ref.read(documentRepositoryProvider).absolutePath(doc);
+  final scans = ref.read(ocrStoreProvider);
 
   await writes.flush();
   final byPage = await annotations.loadDocument(doc.id);
@@ -54,7 +56,11 @@ Future<BookHighlights> loadBookHighlights(
   PdfDocument? owned;
   try {
     final pdf = open ?? (owned = await engine.open(path, prompt: prompt));
-    final texts = PageTextCache(pdf, capacity: 1);
+    final texts = PageTextCache(
+      pdf,
+      capacity: 1,
+      recognized: (page) => scans.page(doc.contentHash, page),
+    );
     final out = <BookPassage>[];
     for (final i in pages) {
       final t = await texts.get(i);
