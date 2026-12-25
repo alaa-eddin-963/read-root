@@ -16,6 +16,7 @@ import 'core/utils/app_storage.dart';
 import 'features/annotation/data/annotation_providers.dart';
 import 'features/backup/data/backup_service.dart';
 import 'features/backup/data/cloud_sync.dart';
+import 'features/backup/presentation/account_screen.dart';
 import 'features/friends/data/friends_providers.dart';
 import 'features/friends/data/nudge_push.dart';
 import 'features/friends/domain/friend_summary.dart';
@@ -78,6 +79,9 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
 
   StreamSubscription<void>? _nudgeTaps;
 
+  /// The paused cloud backup was already announced this session.
+  bool _conflictAnnounced = false;
+
   @override
   void initState() {
     super.initState();
@@ -88,7 +92,14 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
     // enabled and something changed).
     void leave() {
       flush();
-      ref.read(cloudSyncProvider).maybeBackup();
+      ref.read(cloudSyncProvider).maybeBackup().then((_) {
+        // It can finish after the user is already back.
+        if (mounted &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+          _reportConflict();
+        }
+      });
       ref.read(friendsPublisherProvider).flush();
     }
 
@@ -118,8 +129,42 @@ class _ReadRootAppState extends ConsumerState<ReadRootApp> {
       onHide: leave,
       onPause: flush,
       onDetach: flush,
+      onResume: _reportConflict,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reportRestore());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reportRestore();
+      _reportConflict();
+    });
+  }
+
+  /// Automatic backups run silently, so say when they are paused because
+  /// another device replaced the cloud copy.
+  void _reportConflict() {
+    if (!ref.read(cloudSyncProvider).hasConflict) {
+      _conflictAnnounced = false;
+      return;
+    }
+    final messenger = _messenger.currentState;
+    if (_conflictAnnounced || messenger == null) return;
+    _conflictAnnounced = true;
+    final ctx = messenger.context;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          ctx.t(
+            'توقف النسخ السحابي: حفظ جهاز آخر نسخة مختلفة.',
+            'Cloud backup is paused: another device saved a different backup.',
+          ),
+        ),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(
+          label: ctx.t('اختيار', 'Choose'),
+          onPressed: () => _navigator.currentState?.push(
+            MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+          ),
+        ),
+      ),
+    );
   }
 
   /// After a restore the app restarts; say how it went.

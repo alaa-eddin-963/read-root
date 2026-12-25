@@ -16,6 +16,11 @@ import 'cloud_backup_store.dart';
 /// the cloud copy. A new device signing in must never overwrite the user's
 /// cloud backup with its empty library before they had the chance to
 /// restore it.
+///
+/// Several devices can be linked to one account. A device only replaces the
+/// cloud copy it last uploaded or restored itself; if another device has
+/// saved a different one since, uploading stops ([hasConflict]) until the
+/// user chooses which data to keep.
 class CloudSync {
   CloudSync(this._ref);
   final Ref _ref;
@@ -25,6 +30,11 @@ class CloudSync {
   static const _hashKey = 'cloud.lastHash';
   static const _atKey = 'cloud.lastAt';
   static const _autoKey = 'cloud.auto';
+  static const _conflictKey = 'cloud.conflict';
+
+  /// Hash of an upload that was started but not confirmed (the app may be
+  /// killed, or the connection lost, just after the cloud accepted it).
+  static const _pendingKey = 'cloud.pendingHash';
 
   /// Automatic backups run at most this often.
   static const minInterval = Duration(minutes: 5);
@@ -47,25 +57,34 @@ class CloudSync {
 
   bool isLinked(Account a) => _prefs.getString(_linkedKey) == a.uid;
 
+  /// Another device replaced the cloud copy; backups wait for the user.
+  bool get hasConflict => _prefs.getBool(_conflictKey) ?? false;
+
   Future<CloudBackupInfo?> cloudInfo(Account a) => _store.info(a.uid);
 
   /// Uses this device's data for [a]: links it and uploads right away.
-  Future<void> linkAndBackup(Account a) async {
+  /// [replaceCloud]: the user chose to replace the account's cloud copy.
+  Future<void> linkAndBackup(Account a, {bool replaceCloud = false}) async {
     await _prefs.setString(_linkedKey, a.uid);
-    await backupNow(force: true);
+    await backupNow(force: true, replaceCloud: replaceCloud);
   }
 
   /// Forgets the link (signing out): this device stops uploading.
   Future<void> unlink() async {
-    for (final k in [_linkedKey, _hashKey, _atKey]) {
+    for (final k in [_linkedKey, _hashKey, _atKey, _pendingKey, _conflictKey]) {
       await _prefs.remove(k);
     }
   }
 
   /// Uploads this device's data unless nothing changed since the last
   /// upload ([force] uploads anyway). Returns whether it uploaded. Throws
-  /// [CloudBackupException] on network or permission errors.
-  Future<bool> backupNow({bool force = false}) async {
+  /// [CloudBackupException] on network or permission errors, and
+  /// [CloudConflictException] when another device has replaced the cloud
+  /// copy, unless the user agreed to that ([replaceCloud]).
+  Future<bool> backupNow({
+    bool force = false,
+    bool replaceCloud = false,
+  }) async {
     final a = _accounts.current;
     if (a == null || !isLinked(a) || _running) return false;
     _running = true;
@@ -76,14 +95,34 @@ class CloudSync {
       if (!force && archive.contentHash == _prefs.getString(_hashKey)) {
         return false;
       }
+      final cloud = await _store.info(a.uid);
+      if (cloud != null && !replaceCloud) {
+        final ours = {
+          _prefs.getString(_hashKey),
+          _prefs.getString(_pendingKey),
+          archive.contentHash,
+        };
+        if (!ours.contains(cloud.contentHash)) {
+          throw const CloudConflictException();
+        }
+        // Remembered before the pending hash is replaced below.
+        await _prefs.setString(_hashKey, cloud.contentHash);
+      }
+      await _prefs.setString(_pendingKey, archive.contentHash);
       await _store.upload(
         a.uid,
         await archive.file.readAsBytes(),
         archive.contentHash,
+        replacing: cloud?.contentHash,
       );
       await _prefs.setString(_hashKey, archive.contentHash);
       await _prefs.setInt(_atKey, DateTime.now().millisecondsSinceEpoch);
+      await _prefs.remove(_pendingKey);
+      await _prefs.remove(_conflictKey);
       return true;
+    } on CloudConflictException {
+      await _prefs.setBool(_conflictKey, true);
+      rethrow;
     } finally {
       _running = false;
       if (archive != null && await archive.file.exists()) {
@@ -118,6 +157,8 @@ class CloudSync {
     await prefs.setString(_linkedKey, a.uid);
     await prefs.setString(_hashKey, cloudHash);
     await prefs.setInt(_atKey, DateTime.now().millisecondsSinceEpoch);
+    await prefs.remove(_pendingKey);
+    await prefs.remove(_conflictKey);
   }
 
   /// Deletes [a]'s cloud backup and this device's link to it.

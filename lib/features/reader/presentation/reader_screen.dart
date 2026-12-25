@@ -7,6 +7,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/document.dart';
+import '../../library/presentation/import_flow.dart';
 import '../../pdf/page_render_cache.dart';
 import '../../pdf/password_dialog.dart';
 import '../../pdf/pdf_engine.dart';
@@ -35,6 +36,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   /// copy" can reopen an encrypted file. Never persisted.
   String? _password;
   PdfOpenFailure? _failure;
+
+  /// The book is in the library but its PDF is not on this device.
+  bool _pdfMissing = false;
+  bool _relinking = false;
   Future<void> _thumbJob = Future.value();
 
   @override
@@ -87,8 +92,34 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _cache = PageRenderCache(pdf);
       });
     } on PdfOpenException catch (e) {
-      if (mounted) setState(() => _failure = e.failure);
+      if (mounted) {
+        setState(() {
+          _failure = e.failure;
+          _pdfMissing = e.failure == PdfOpenFailure.notFound;
+        });
+      }
     }
+  }
+
+  /// Puts the missing PDF back from a file the user picks, then opens it.
+  Future<void> _findPdf() async {
+    if (_relinking) return;
+    setState(() => _relinking = true);
+    var found = false;
+    try {
+      found = await pickAndRelink(context, ref, widget.documentId);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _relinking = false;
+          if (found) {
+            _failure = null;
+            _pdfMissing = false;
+          }
+        });
+      }
+    }
+    if (found && mounted) await _open();
   }
 
   @override
@@ -105,7 +136,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   Widget build(BuildContext context) {
     final failure = _failure;
-    if (failure != null) return _ErrorView(failure: failure);
+    if (failure != null) {
+      return _ErrorView(
+        failure: failure,
+        busy: _relinking,
+        onFindPdf: _pdfMissing ? _findPdf : null,
+      );
+    }
     final doc = _doc, pdf = _pdf, cache = _cache;
     if (doc == null || pdf == null || cache == null) {
       return Scaffold(
@@ -123,8 +160,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 }
 
 class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.failure});
+  const _ErrorView({
+    required this.failure,
+    required this.busy,
+    required this.onFindPdf,
+  });
   final PdfOpenFailure failure;
+
+  /// The PDF is being copied.
+  final bool busy;
+
+  /// Set when the book is in the library but its PDF is missing.
+  final VoidCallback? onFindPdf;
 
   @override
   Widget build(BuildContext context) {
@@ -137,12 +184,20 @@ class _ErrorView extends StatelessWidget {
           'This file is password-protected. Open it again and enter the correct password.',
         ),
       ),
+      PdfOpenFailure.notFound when onFindPdf == null => (
+        Icons.search_off,
+        context.t('الكتاب غير موجود', 'Book not found'),
+        context.t(
+          'لم يعد هذا الكتاب في مكتبتك.',
+          'This book is no longer in your library.',
+        ),
+      ),
       PdfOpenFailure.notFound => (
         Icons.search_off,
         context.t('الملف غير موجود', 'File not found'),
         context.t(
-          'تعذر العثور على نسخة الملف داخل التطبيق. احذفه من المكتبة ثم استورده من جديد؛ ستعود كتابتك تلقائياً.',
-          'The app\'s copy of this file is missing. Remove it from the library and import it again; your ink will come back automatically.',
+          'ملف PDF لهذا الكتاب ليس على هذا الجهاز، لكن كتابتك وملاحظاتك محفوظة. اختر ملف PDF نفسه لمتابعة القراءة. لا تحذف الكتاب من المكتبة، فحذفه يحذف كتابتك أيضاً.',
+          'This book\'s PDF is not on this device, but your ink and notes are safe. Choose the same PDF to continue. Do not delete the book from the library: that deletes your ink too.',
         ),
       ),
       PdfOpenFailure.empty => (
@@ -179,6 +234,19 @@ class _ErrorView extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(body, textAlign: TextAlign.center),
                 const SizedBox(height: 24),
+                if (onFindPdf != null) ...[
+                  FilledButton.icon(
+                    onPressed: busy ? null : onFindPdf,
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.folder_open),
+                    label: Text(context.t('اختيار ملف PDF', 'Find the PDF')),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 FilledButton.tonal(
                   onPressed: () => Navigator.of(context).maybePop(),
                   child: Text(

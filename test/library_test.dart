@@ -142,6 +142,60 @@ void main() {
     );
   });
 
+  group('putting a missing PDF back', () {
+    late ImportResult book;
+    late File copy;
+    late PageKey key;
+    setUp(() async {
+      final src = await writePdf(outside, 'a.pdf', threePages);
+      book = await importFile(src);
+      final doc = (await repo.byId(book.documentId))!;
+      copy = File(storage.absolute(doc.filePath));
+      await thumbs.ensure(doc.contentHash, copy.path);
+      key = (doc: book.documentId, page: 1);
+      await AnnotationRepository(
+        db,
+      ).write([PendingStroke(key, ink('ink'))], []);
+      await copy.delete();
+    });
+
+    Future<void> relink(File f) => importer.relink(
+      documentId: book.documentId,
+      bytes: f.openRead(),
+      sizeHint: f.lengthSync(),
+    );
+
+    test('the same PDF under another name restores it with its ink', () async {
+      await relink(await writePdf(outside, 'other name.pdf', threePages));
+      expect(await copy.readAsBytes(), threePages);
+      expect(await db.allDocuments(), hasLength(1));
+      expect((await AnnotationRepository(db).load(key)).single.id, 'ink');
+      expect(storage.incomingDir.listSync(), isEmpty, reason: 'no temp files');
+    });
+
+    test('a different PDF is refused and changes nothing', () async {
+      final other = await writePdf(
+        outside,
+        'a.pdf',
+        buildPdf(const [FixturePage(100, 100)]),
+      );
+      await expectLater(
+        relink(other),
+        throwsA(
+          isA<ImportException>().having(
+            (e) => e.failure,
+            'failure',
+            ImportFailure.differentFile,
+          ),
+        ),
+      );
+      expect(copy.existsSync(), isFalse);
+      expect(await db.allDocuments(), hasLength(1));
+      expect((await AnnotationRepository(db).load(key)).single.id, 'ink');
+      expect(storage.incomingDir.listSync(), isEmpty, reason: 'no temp files');
+    });
+  });
+
   test('rename changes only the title', () async {
     final r = await importFile(await writePdf(outside, 'a.pdf', threePages));
     final before = (await repo.byId(r.documentId))!;
