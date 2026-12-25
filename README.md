@@ -59,6 +59,7 @@ Install on the tablet: `adb install -r build/app/outputs/flutter-apk/app-arm64-v
 | PDFium (binary) | chromium/7811 | BSD-3-Clause / Apache-2.0 | the PDF engine itself |
 | flutter_riverpod | 3.4.3 | MIT | state management |
 | drift, drift_flutter (+ sqlite3) | 2.35.3 / 0.3.1 | MIT | SQLite persistence and migrations |
+| firebase_crashlytics | 6.2.0 | BSD-3-Clause (plugin); Firebase SDK Apache-2.0 | crash reports |
 | shared_preferences | 2.5.6 | BSD-3-Clause | light settings |
 | file_picker | 13.3.0 | MIT | system document picker / "Save as" (Storage Access Framework) |
 | crypto | 3.0.8 | BSD-3-Clause | SHA-256 document identity |
@@ -82,6 +83,17 @@ MIT licensed, Android-native PDFium with rendering on a background worker,
 sub-region rendering (sharp zoom), structured text with character boxes
 (search), outlines, password handling, and access to the native document handle,
 which makes true vector export possible. Verified by running it in host tests.
+
+**Crash reports:** release builds send errors to Firebase Crashlytics unless
+"Send crash reports" is off in Settings (it is on by default). For Dart errors only
+the kind of error, its code and the stack go out, never the message, which can
+quote what the user wrote (`lib/core/crash/crash_reports.dart`). Crashes in Kotlin,
+Java and native code are collected by Crashlytics itself, with their message.
+Crashlytics adds the device model, Android version, app version and an
+installation ID. Debug and profile builds send nothing. Declare this in Google
+Play's Data safety form before publishing. Release builds also upload R8's name
+table to Firebase; to build without internet add
+`--android-project-arg=crashMapping=false`.
 
 **Permissions:** none for storage. `POST_NOTIFICATIONS` is asked for when the
 daily reminder is turned on; `RECEIVE_BOOT_COMPLETED` sets it again after a
@@ -308,7 +320,7 @@ GitHub runs the analysis and all tests on every pull request and on `main`
 (`.github/workflows/tests.yml`), and the notification function's own tests.
 It does not build the Android app, so the Kotlin code is not checked there.
 
-`flutter test` runs **342 tests**, all passing (Flutter 3.44.1, real PDFium), including:
+`flutter test` runs **347 tests**, all passing (Flutter 3.44.1, real PDFium), including:
 
 - annotation domain: codec (incl. corrupt data), undo/redo, partial and whole
   eraser, lasso select/transform, zoom maths;

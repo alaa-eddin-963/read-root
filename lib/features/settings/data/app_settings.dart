@@ -45,6 +45,7 @@ class AppSettings {
     this.goalPages = 10,
     this.minPageSeconds = 20,
     this.reminder = false,
+    this.crashReports = true,
     this.reminderMinutes = 20 * 60,
     this.markerColor = 0xFFC62828,
     this.markerSize = 4,
@@ -87,6 +88,9 @@ class AppSettings {
   /// A daily notification, [reminderMinutes] after midnight.
   final bool reminder;
   final int reminderMinutes;
+
+  /// Send the kind and place of errors to the developer (crash_reports.dart).
+  final bool crashReports;
 
   /// The temporary marker (تحديد حر): ink that fades away by itself, like the
   /// self-erasing pen in Samsung Notes. Never saved.
@@ -140,6 +144,7 @@ class AppSettings {
     int? goalPages,
     int? minPageSeconds,
     bool? reminder,
+    bool? crashReports,
     int? reminderMinutes,
     int? markerColor,
     double? markerSize,
@@ -171,6 +176,7 @@ class AppSettings {
     goalPages: goalPages ?? this.goalPages,
     minPageSeconds: minPageSeconds ?? this.minPageSeconds,
     reminder: reminder ?? this.reminder,
+    crashReports: crashReports ?? this.crashReports,
     reminderMinutes: reminderMinutes ?? this.reminderMinutes,
     markerColor: markerColor ?? this.markerColor,
     markerSize: markerSize ?? this.markerSize,
@@ -195,6 +201,10 @@ final sharedPrefsProvider = Provider<SharedPreferences>(
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
 );
+
+/// Also read before the app is up.
+bool crashReportsAllowed(SharedPreferences prefs) =>
+    prefs.getBool('crashReports') ?? const AppSettings().crashReports;
 
 class SettingsNotifier extends Notifier<AppSettings> {
   late final SharedPreferences _prefs;
@@ -223,6 +233,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       goalPages: _prefs.getInt('goalPages') ?? d.goalPages,
       minPageSeconds: _prefs.getInt('minPageSeconds') ?? d.minPageSeconds,
       reminder: _prefs.getBool('reminder') ?? d.reminder,
+      crashReports: crashReportsAllowed(_prefs),
       reminderMinutes: (_prefs.getInt('reminderMinutes') ?? d.reminderMinutes)
           .clamp(0, 24 * 60 - 1),
       markerColor: _prefs.getInt('markerColor') ?? d.markerColor,
@@ -293,6 +304,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
       p.setInt('minPageSeconds', next.minPageSeconds);
     }
     if (next.reminder != s.reminder) p.setBool('reminder', next.reminder);
+    if (next.crashReports != s.crashReports) {
+      p.setBool('crashReports', next.crashReports);
+    }
     if (next.reminderMinutes != s.reminderMinutes) {
       p.setInt('reminderMinutes', next.reminderMinutes);
     }

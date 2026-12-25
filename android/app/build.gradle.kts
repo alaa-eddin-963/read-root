@@ -1,9 +1,11 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 import java.util.Properties
 
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
     id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
     // END: FlutterFire Configuration
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
@@ -63,6 +65,12 @@ android {
                 )
             }
             signingConfig = signingConfigs.getByName("release")
+            // Release builds send R8's name table to Firebase, so that crashes
+            // in Kotlin and Java code are readable. Without internet, build
+            // with --android-project-arg=crashMapping=false.
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = findProperty("crashMapping") != "false"
+            }
         }
     }
 }
