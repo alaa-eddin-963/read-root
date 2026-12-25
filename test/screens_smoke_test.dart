@@ -16,6 +16,11 @@ import 'package:read_root/features/reading_progress/presentation/progress_screen
 import 'package:read_root/features/reading_progress/presentation/reports_screen.dart';
 import 'package:read_root/features/settings/data/app_settings.dart';
 import 'package:read_root/features/settings/presentation/settings_screen.dart';
+import 'package:read_root/features/library/domain/document.dart';
+import 'package:read_root/features/study/data/study_repository.dart';
+import 'package:read_root/features/study/presentation/book_review_screen.dart';
+import 'package:read_root/features/study/presentation/study_screen.dart';
+import 'package:read_root/features/study/presentation/study_session_screen.dart';
 import 'package:read_root/main.dart';
 import 'package:read_root/features/vocabulary/data/word_translator.dart';
 import 'helpers/fake_translator.dart';
@@ -84,6 +89,20 @@ void main() {
           today: today,
         );
       }
+      final study = StudyRepository(db);
+      for (final (q, a) in [
+        ('Why do reviews spread out over time, and what happens if not?', 'A'),
+        ('ما الفرق بين الفهم والحفظ في هذا الفصل الطويل من الكتاب؟', 'الجواب'),
+      ]) {
+        await study.add(
+          question: q,
+          answer: a,
+          source: (documentId: id, title: 'Book', page: 3),
+          today: today,
+        );
+      }
+      await study.saveSummary(id, 'ملخص طويل يكتبه القارئ من ذاكرته');
+      await study.setFinished(id, true);
       for (var d = 0; d < 12; d++) {
         final day = addDays(today, -d);
         for (var p = 0; p < (d * 3) % 13; p++) {
@@ -169,6 +188,9 @@ void main() {
         tester,
       ) async {
         final db = await seeded(tester);
+        final book = LibraryDocument.fromRow(
+          (await tester.runAsync(() async => (await db.documentById(1))!))!,
+        );
         for (final screen in <Widget>[
           const ProgressScreen(),
           const ReportsScreen(),
@@ -177,6 +199,9 @@ void main() {
           const VocabularyScreen(),
           const ReviewScreen(),
           const FriendsScreen(),
+          const StudyScreen(),
+          const StudySessionScreen(),
+          BookReviewScreen(document: book),
         ]) {
           await pumpApp(
             tester,

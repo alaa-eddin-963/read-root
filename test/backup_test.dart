@@ -15,6 +15,7 @@ import 'package:read_root/features/backup/data/cloud_backup_store.dart';
 import 'package:read_root/features/backup/data/cloud_sync.dart';
 import 'package:read_root/features/backup/domain/backup_archive.dart';
 import 'package:read_root/features/settings/data/app_settings.dart';
+import 'package:read_root/features/study/data/study_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeAccounts implements AccountService {
@@ -267,6 +268,34 @@ void main() {
         ).existsSync(),
         isTrue,
       );
+    });
+
+    test('study cards and book summaries are restored', () async {
+      await device.addBook('aaa');
+      final id = (await device.db.allDocuments()).single.id;
+      final study = StudyRepository(device.db);
+      await study.add(
+        question: 'Why?',
+        answer: 'Because.',
+        source: (documentId: id, title: 'Book', page: 2),
+        today: '2026-10-30',
+      );
+      await study.saveSummary(id, 'In my words');
+      final archive = await device.backups.create(includePdfs: false);
+
+      await study.delete((await study.watchCards().first).single.id);
+      await study.saveSummary(id, 'changed');
+      await device.whileDown(
+        () => BackupService.applyRestore(
+          archive.file,
+          storage: device.storage,
+          prefs: device.prefs,
+        ),
+      );
+
+      final restored = StudyRepository(device.db);
+      expect((await restored.watchCards().first).single.answer, 'Because.');
+      expect((await restored.review(id))!.summary, 'In my words');
     });
 
     test('the content hash changes only when the data does', () async {

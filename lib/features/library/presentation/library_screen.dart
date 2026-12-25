@@ -15,6 +15,9 @@ import '../../settings/presentation/settings_screen.dart';
 import '../data/document_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/document.dart';
+import '../../study/data/study_repository.dart';
+import '../../study/presentation/book_review_screen.dart';
+import '../../study/presentation/study_screen.dart';
 import '../../vocabulary/data/vocabulary_repository.dart';
 import '../../vocabulary/presentation/vocabulary_screen.dart';
 import 'import_flow.dart';
@@ -99,6 +102,23 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   isLabelVisible: due > 0,
                   label: Text('$due'),
                   child: const Icon(Icons.translate),
+                ),
+              );
+            },
+          ),
+          Consumer(
+            builder: (context, ref, _) {
+              final due = ref.watch(dueStudyCardsProvider).length;
+              return IconButton(
+                tooltip: context.t('الدراسة', 'Study'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const StudyScreen()),
+                ),
+                icon: Badge(
+                  isLabelVisible: due > 0,
+                  label: Text('$due'),
+                  child: const Icon(Icons.school_outlined),
                 ),
               );
             },
@@ -336,7 +356,7 @@ class _EmptyLibrary extends StatelessWidget {
   }
 }
 
-enum _CardAction { open, rename, goal, delete }
+enum _CardAction { open, study, rename, goal, delete }
 
 class DocumentCard extends ConsumerWidget {
   const DocumentCard({super.key, required this.document, required this.onOpen});
@@ -456,6 +476,11 @@ class DocumentCard extends ConsumerWidget {
               onTap: () => Navigator.pop(ctx, _CardAction.open),
             ),
             ListTile(
+              leading: const Icon(Icons.school_outlined),
+              title: Text(ctx.t('دراسة هذا الكتاب', 'Study this book')),
+              onTap: () => Navigator.pop(ctx, _CardAction.study),
+            ),
+            ListTile(
               leading: const Icon(Icons.edit_outlined),
               title: Text(ctx.t('إعادة التسمية', 'Rename')),
               onTap: () => Navigator.pop(ctx, _CardAction.rename),
@@ -485,6 +510,13 @@ class DocumentCard extends ConsumerWidget {
     switch (action) {
       case _CardAction.open:
         onOpen();
+      case _CardAction.study:
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => BookReviewScreen(document: document),
+          ),
+        );
       case _CardAction.rename:
         final title = await _renameDialog(context, document.title);
         if (title != null) await repo.rename(document.id, title);
@@ -499,8 +531,8 @@ class DocumentCard extends ConsumerWidget {
             ),
             content: Text(
               ctx.t(
-                'سيُحذف الملف من مكتبة التطبيق مع كل الكتابة والعلامات عليه. لا يمكن التراجع. ملفك الأصلي على الجهاز لا يتأثر، وسجل قراءتك يبقى.',
-                'The file is removed from the app with all its ink and bookmarks. This cannot be undone. Your original file on the device is not affected, and your reading history is kept.',
+                'سيُحذف الملف من مكتبة التطبيق مع كل الكتابة والملاحظات والعلامات عليه وملخصك له. لا يمكن التراجع. ملفك الأصلي على الجهاز لا يتأثر، وتبقى بطاقات الدراسة وسجل قراءتك.',
+                'The file is removed from the app with all its ink, notes, bookmarks and your summary. This cannot be undone. Your original file on the device is not affected, and your study cards and reading history are kept.',
               ),
             ),
             actions: [
