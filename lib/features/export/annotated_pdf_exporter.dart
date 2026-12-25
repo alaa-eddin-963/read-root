@@ -10,6 +10,7 @@ import '../annotation/domain/stroke.dart';
 import '../annotation/painter/stroke_painter.dart';
 import '../notes/domain/note.dart';
 import '../notes/domain/note_layout.dart';
+import '../pdf/page_text_cache.dart';
 import '../pdf/pdf_engine.dart';
 import 'notes_appendix.dart';
 
@@ -66,6 +67,11 @@ class AnnotatedPdfExporter {
       final sizes = {
         for (final i in pages) i: Size(doc.pages[i].width, doc.pages[i].height),
       };
+      final texts = PageTextCache(doc);
+      final textAreas = <int, Rect?>{
+        for (final i in notesByPage.keys)
+          i: textBounds((await texts.get(i))?.charRects ?? const []),
+      };
       final words = labels ?? NotesExportLabels.english;
       final appendix = notesByPage.isEmpty
           ? null
@@ -88,6 +94,7 @@ class AnnotatedPdfExporter {
             sizes[i]!,
             strokesByPage[i] ?? const [],
             notesByPage[i] ?? const [],
+            textAreas[i],
             (note) => pageCount + appendix!.pageOfNote[note.id]! + 1,
             words,
           );
@@ -119,6 +126,7 @@ class AnnotatedPdfExporter {
     Size displaySize,
     List<Stroke> strokes,
     List<Note> notes,
+    Rect? textArea,
     int Function(Note) appendixPageOf,
     NotesExportLabels labels,
   ) {
@@ -160,7 +168,12 @@ class AnnotatedPdfExporter {
       if (sorted.isNotEmpty && pdfium.FPDFPage_GenerateContent(page) == 0) {
         throw StateError('Could not write content of page $index');
       }
-      final spots = noteIconSpots(notes, displaySize, _iconSize);
+      final spots = noteIconSpots(
+        notes,
+        displaySize,
+        _iconSize,
+        text: textArea,
+      );
       for (var i = 0; i < notes.length; i++) {
         final n = notes[i];
         final contents = noteContents(
@@ -176,10 +189,10 @@ class AnnotatedPdfExporter {
           n.color,
           contents,
           Rect.fromLTWH(
-            spot.dx / displaySize.width,
-            spot.dy / displaySize.height,
-            _iconSize / displaySize.width,
-            _iconSize / displaySize.height,
+            spot.left / displaySize.width,
+            spot.top / displaySize.height,
+            spot.width / displaySize.width,
+            spot.height / displaySize.height,
           ),
           toPdf,
         );

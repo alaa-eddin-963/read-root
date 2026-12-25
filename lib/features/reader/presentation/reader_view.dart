@@ -674,6 +674,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           documentId: _doc.id,
           page: index,
           zoom: zoom,
+          texts: _texts,
           onOpen: _openNote,
         ),
       ],

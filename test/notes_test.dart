@@ -222,12 +222,59 @@ void main() {
       final left = note(anchor: const [Rect.fromLTRB(0.05, 0.1, 0.4, 0.12)]);
       final right = note(anchor: const [Rect.fromLTRB(0.6, 0.5, 0.92, 0.52)]);
       final spots = noteIconSpots([left, right], size, 26);
-      expect(spots[0].dx, lessThan(0.05 * size.width));
-      expect(spots[1].dx, greaterThan(0.92 * size.width));
-      expect(spots[0].dy + 13, closeTo(0.11 * size.height, 1));
+      expect(spots[0].right, lessThan(0.05 * size.width));
+      expect(spots[1].left, greaterThan(0.92 * size.width));
+      expect(spots[0].center.dy, closeTo(0.11 * size.height, 1));
       for (final s in spots) {
-        expect(s.dx, inInclusiveRange(0, size.width - 26));
+        expect(s.left, inInclusiveRange(0, size.width - s.width));
       }
+    });
+
+    test('a word in the middle of a line leaves the other words clear', () {
+      const text = Rect.fromLTRB(0.1, 0.05, 0.9, 0.95);
+      for (final word in const [
+        Rect.fromLTRB(0.3, 0.3, 0.36, 0.32),
+        Rect.fromLTRB(0.64, 0.5, 0.7, 0.52),
+      ]) {
+        final spot = noteIconSpots(
+          [
+            note(anchor: [word]),
+          ],
+          size,
+          26,
+          text: text,
+        ).single;
+        expect(
+          spot.overlaps(
+            Rect.fromLTRB(
+              text.left * size.width,
+              text.top * size.height,
+              text.right * size.width,
+              text.bottom * size.height,
+            ),
+          ),
+          isFalse,
+        );
+      }
+    });
+
+    test('shrink to fit a narrow margin', () {
+      final spot = noteIconSpots(
+        [note()],
+        size,
+        26,
+        text: const Rect.fromLTRB(0.022, 0.05, 0.98, 0.95),
+      ).single;
+      expect(spot.width, lessThan(26));
+      expect(spot.right, lessThanOrEqualTo(0.022 * size.width));
+    });
+
+    test('text bounds skip characters without a box', () {
+      expect(textBounds(const [Rect.zero]), isNull);
+      expect(
+        textBounds(line('a b').rects),
+        const Rect.fromLTRB(0.1, 0.2, 0.158, 0.22),
+      );
     });
 
     test('two notes on the same line do not overlap', () {
@@ -237,9 +284,7 @@ void main() {
         size,
         26,
       );
-      final r0 = spots[0] & const Size(26, 26);
-      final r1 = spots[1] & const Size(26, 26);
-      expect(r0.overlaps(r1), isFalse);
+      expect(spots[0].overlaps(spots[1]), isFalse);
     });
   });
 

@@ -41,10 +41,28 @@ class FakeStore implements CloudBackupStore {
           contentHash: data[uid]!.$2,
         );
   @override
-  Future<void> upload(String uid, Uint8List bytes, String hash) async {
+  Future<void> upload(
+    String uid,
+    Uint8List bytes,
+    String hash, {
+    required String? replacing,
+  }) async {
+    duringUpload?.call();
+    if (data[uid]?.$2 != replacing) throw const CloudConflictException();
     uploads++;
     data[uid] = (bytes, hash);
+    if (loseReply) throw const CloudBackupException('connection lost');
   }
+
+  /// Runs after the upload started, before it replaces the cloud copy.
+  void Function()? duringUpload;
+
+  /// The upload arrives but the device never hears about it.
+  bool loseReply = false;
+
+  /// Another device replaces the cloud copy.
+  void fromOtherDevice(String uid, [String hash = 'other']) =>
+      data[uid] = (Uint8List.fromList([1, 2, 3]), hash);
 
   @override
   Future<Uint8List> download(String uid) async => data[uid]!.$1;
@@ -329,6 +347,97 @@ void main() {
       expect(device.sync.isLinked(me), isTrue);
       expect(await device.sync.backupNow(), isFalse);
       expect(device.store.uploads, 1);
+    });
+
+    group('another device replaced the cloud copy', () {
+      setUp(() async {
+        device.accounts.user = me;
+        await device.addBook('aaa');
+        await device.sync.linkAndBackup(me);
+        device.store.fromOtherDevice('u1');
+        await device.addBook('bbb');
+      });
+
+      test('it is not overwritten, by hand or automatically', () async {
+        for (final force in [false, true]) {
+          await expectLater(
+            device.sync.backupNow(force: force),
+            throwsA(isA<CloudConflictException>()),
+          );
+        }
+        expect(device.store.data['u1']!.$2, 'other');
+        expect(device.store.uploads, 1);
+        expect(device.sync.hasConflict, isTrue);
+        expect(device.sync.isLinked(me), isTrue);
+      });
+
+      test('an automatic backup stays silent but records it', () async {
+        // A fresh sync object: the last attempt was not just now.
+        device.container.invalidate(cloudSyncProvider);
+        await device.sync.maybeBackup();
+        expect(device.store.data['u1']!.$2, 'other');
+        expect(device.sync.hasConflict, isTrue);
+      });
+
+      test('choosing this device replaces it and resumes backups', () async {
+        await expectLater(
+          device.sync.backupNow(),
+          throwsA(isA<CloudConflictException>()),
+        );
+        await device.sync.linkAndBackup(me, replaceCloud: true);
+        expect(device.store.data['u1']!.$2, isNot('other'));
+        expect(device.sync.hasConflict, isFalse);
+        await device.addBook('ccc');
+        expect(await device.sync.backupNow(), isTrue);
+      });
+
+      test('restoring the cloud copy resumes backups', () async {
+        await expectLater(
+          device.sync.backupNow(),
+          throwsA(isA<CloudConflictException>()),
+        );
+        await CloudSync.markRestored(device.prefs, me, 'other');
+        expect(device.sync.hasConflict, isFalse);
+        await device.addBook('ccc');
+        expect(await device.sync.backupNow(), isTrue);
+      });
+
+      test('signing out forgets the conflict', () async {
+        await expectLater(
+          device.sync.backupNow(),
+          throwsA(isA<CloudConflictException>()),
+        );
+        await device.sync.unlink();
+        expect(device.sync.hasConflict, isFalse);
+      });
+    });
+
+    test('another device uploading at the same moment is kept', () async {
+      device.accounts.user = me;
+      await device.sync.linkAndBackup(me);
+      await device.addBook('aaa');
+      device.store.duringUpload = () => device.store.fromOtherDevice('u1');
+      await expectLater(
+        device.sync.backupNow(),
+        throwsA(isA<CloudConflictException>()),
+      );
+      expect(device.store.data['u1']!.$2, 'other');
+      expect(device.sync.hasConflict, isTrue);
+    });
+
+    test('an upload whose reply was lost is not a conflict', () async {
+      device.accounts.user = me;
+      await device.sync.linkAndBackup(me);
+      await device.addBook('aaa');
+      device.store.loseReply = true;
+      await expectLater(
+        device.sync.backupNow(),
+        throwsA(isA<CloudBackupException>()),
+      );
+      device.store.loseReply = false;
+      await device.addBook('bbb');
+      expect(await device.sync.backupNow(), isTrue);
+      expect(device.sync.hasConflict, isFalse);
     });
 
     test('deleting the account data removes the cloud copy', () async {

@@ -25,10 +25,25 @@ class CloudBackupException implements Exception {
   String toString() => 'CloudBackupException($reason)';
 }
 
+/// The cloud copy is not the one this device last saw: another device
+/// uploaded in between. Nothing was replaced.
+class CloudConflictException extends CloudBackupException {
+  const CloudConflictException() : super('changed by another device');
+}
+
 /// One backup file per user in the cloud (no PDFs).
 abstract interface class CloudBackupStore {
   Future<CloudBackupInfo?> info(String uid);
-  Future<void> upload(String uid, Uint8List data, String contentHash);
+
+  /// Replaces the cloud copy whose content hash is [replacing] (null: there
+  /// is none yet). Throws [CloudConflictException], leaving the cloud copy
+  /// alone, if it is a different one by the time the upload finishes.
+  Future<void> upload(
+    String uid,
+    Uint8List data,
+    String contentHash, {
+    required String? replacing,
+  });
   Future<Uint8List> download(String uid);
   Future<void> deleteAll(String uid);
 }
@@ -41,7 +56,9 @@ abstract interface class CloudBackupStore {
 ///
 /// A new backup writes its chunks under a new generation first and only
 /// then points `current` at it, so an interrupted upload never damages the
-/// previous backup. Old chunks are deleted afterwards.
+/// previous backup. `current` is changed in a transaction that checks it
+/// still is the backup being replaced, so two devices uploading at once
+/// cannot overwrite each other. Old chunks are deleted afterwards.
 class FirestoreBackupStore implements CloudBackupStore {
   FirestoreBackupStore([FirebaseFirestore? db]) : _db = db;
   final FirebaseFirestore? _db;
@@ -73,23 +90,36 @@ class FirestoreBackupStore implements CloudBackupStore {
   });
 
   @override
-  Future<void> upload(String uid, Uint8List data, String contentHash) =>
-      _guard(() async {
-        final old = (await _current(uid).get()).data();
-        final gen = DateTime.now().microsecondsSinceEpoch.toString();
-        final chunks = splitChunks(data, chunkSize);
-        for (var i = 0; i < chunks.length; i++) {
-          await _chunk(uid, gen, i).set({'data': Blob(chunks[i])});
-        }
-        await _current(uid).set({
-          'generation': gen,
-          'chunks': chunks.length,
-          'size': data.length,
-          'hash': contentHash,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        if (old != null) await _deleteChunks(uid, old);
+  Future<void> upload(
+    String uid,
+    Uint8List data,
+    String contentHash, {
+    required String? replacing,
+  }) => _guard(() async {
+    final gen = DateTime.now().microsecondsSinceEpoch.toString();
+    final chunks = splitChunks(data, chunkSize);
+    for (var i = 0; i < chunks.length; i++) {
+      await _chunk(uid, gen, i).set({'data': Blob(chunks[i])});
+    }
+    final meta = {'generation': gen, 'chunks': chunks.length};
+    final (replaced, old) = await _fs.runTransaction((tx) async {
+      final old = (await tx.get(_current(uid))).data();
+      final hash = old == null ? null : old['hash'] as String? ?? '';
+      if (hash != replacing) return (false, old);
+      tx.set(_current(uid), {
+        ...meta,
+        'size': data.length,
+        'hash': contentHash,
+        'createdAt': FieldValue.serverTimestamp(),
       });
+      return (true, old);
+    });
+    if (!replaced) {
+      await _deleteChunks(uid, meta);
+      throw const CloudConflictException();
+    }
+    if (old != null) await _deleteChunks(uid, old);
+  });
 
   @override
   Future<Uint8List> download(String uid) => _guard(() async {

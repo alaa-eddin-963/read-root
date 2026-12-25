@@ -11,6 +11,59 @@ import '../data/pdf_importer.dart';
 /// and uses storage space).
 const int kLargeFileBytes = 200 * 1024 * 1024;
 
+/// A PDF the user picked.
+typedef PickedPdf = ({String name, int? size, Stream<List<int>> bytes});
+
+/// Picks one PDF with the system document picker; null when cancelled.
+/// Overridable for tests.
+final pdfPickerProvider = Provider<Future<PickedPdf?> Function()>(
+  (ref) => () async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+    );
+    if (files.isEmpty) return null;
+    final f = files.first;
+    return (
+      name: f.name,
+      size: f.lengthSync() ?? await f.length(),
+      bytes: f.readAsByteStream(),
+    );
+  },
+);
+
+/// Lets the user pick the PDF of the book [documentId], whose private copy
+/// is missing, and puts it back; the book keeps its ink. Returns whether
+/// it did. Failures are shown to the user.
+Future<bool> pickAndRelink(
+  BuildContext context,
+  WidgetRef ref,
+  int documentId,
+) async {
+  final importer = ref.read(pdfImporterProvider);
+  final PickedPdf? picked;
+  try {
+    picked = await ref.read(pdfPickerProvider)();
+  } catch (e) {
+    if (context.mounted) _snack(context, '$e');
+    return false;
+  }
+  if (picked == null) return false;
+  try {
+    await importer.relink(
+      documentId: documentId,
+      bytes: picked.bytes,
+      sizeHint: picked.size,
+    );
+    return true;
+  } on ImportException catch (e) {
+    if (context.mounted) {
+      await _showImportError(context, picked.name, e.failure);
+    }
+    return false;
+  }
+}
+
 /// Lets the user pick PDFs with the system document picker (no storage
 /// permission needed) and imports them. If exactly one file was picked and
 /// it was already in the library, [onOpen] is called with its id so its
@@ -173,6 +226,10 @@ Future<void> _showImportError(
     ImportFailure.io => context.t(
       'تعذر نسخ الملف. تأكد من وجود مساحة كافية ثم حاول مرة أخرى.',
       'Could not copy the file. Check free storage and try again.',
+    ),
+    ImportFailure.differentFile => context.t(
+      'هذا ليس الملف نفسه الذي كتبت عليه. اختر ملف PDF الأصلي (لا يهم إن تغيّر اسمه). لم يتغيّر شيء.',
+      'This is not the same file you wrote on. Choose the original PDF (a different name is fine). Nothing was changed.',
     ),
   };
   return showDialog<void>(

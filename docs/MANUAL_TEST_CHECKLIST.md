@@ -82,6 +82,13 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
       landscape and rotated pages; the text is still selectable.
 - [ ] Back up ink (JSON), delete the book, re-import it, and restore the backup:
       the ink is back. Restoring twice creates no duplicates.
+- [ ] Restore a cloud backup on a clean device and open a book: "Find the
+      PDF" accepts the same PDF (any name) and the ink is there; another PDF
+      is refused.
+- [ ] Two devices on one account: back up on A, restore on B, change and back
+      up on B, then change something on A and leave the app. On return A says
+      cloud backup is paused; B's backup is still in the cloud. Both choices
+      (restore, use this device's data) work and backups resume.
 
 ## 6. Reading goals
 

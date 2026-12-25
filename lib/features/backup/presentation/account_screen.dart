@@ -52,6 +52,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       await body();
     } on AccountException catch (e) {
       if (e.error != AccountError.cancelled) _snack(_accountError(e.error));
+    } on CloudConflictException {
+      // The screen now shows the choice card.
+      _snack((
+        'حفظ جهاز آخر نسخة مختلفة. لم يُستبدل شيء؛ اختر أيهما تريد.',
+        'Another device saved a different backup. Nothing was replaced; choose which to keep.',
+      ));
     } on CloudBackupException catch (e) {
       debugPrint('$e');
       _snack((
@@ -260,7 +266,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
     if (ok) {
       await _run(() async {
-        await _sync.linkAndBackup(a);
+        await _sync.linkAndBackup(a, replaceCloud: true);
         _snack(('تم النسخ الاحتياطي إلى السحابة.', 'Backed up to the cloud.'));
       });
     }
@@ -489,14 +495,17 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   List<Widget> _signedIn(BuildContext context, Account a) {
     final linked = _sync.isLinked(a);
+    final conflict = linked && _sync.hasConflict;
     return [
       ListTile(
         leading: const Icon(Icons.account_circle),
         title: Text(a.email ?? context.t('حساب', 'Account')),
         subtitle: Text(context.t('مسجّل الدخول', 'Signed in')),
       ),
-      if (!linked)
+      if (!linked || conflict)
         _LinkChoice(
+          key: ValueKey(conflict),
+          conflict: conflict,
           sync: _sync,
           account: a,
           libraryEmpty:
@@ -560,9 +569,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 }
 
 /// Shown while this device is not linked to the signed-in account: the
-/// account may already hold another device's backup.
+/// account may already hold another device's backup. Also shown when a
+/// linked device finds that another one has replaced the backup.
 class _LinkChoice extends StatefulWidget {
   const _LinkChoice({
+    super.key,
+    required this.conflict,
     required this.sync,
     required this.account,
     required this.libraryEmpty,
@@ -571,6 +583,9 @@ class _LinkChoice extends StatefulWidget {
     required this.onRestore,
     required this.onUseThisDevice,
   });
+
+  /// The device was backing up, until another device replaced the backup.
+  final bool conflict;
   final CloudSync sync;
   final Account account;
   final bool libraryEmpty;
@@ -641,17 +656,27 @@ class _LinkChoiceState extends State<_LinkChoice> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  context.t(
-                    'لهذا الحساب نسخة احتياطية من ${widget.when(info.createdAt)} (${widget.size(info.size)}).',
-                    'This account has a backup from ${widget.when(info.createdAt)} (${widget.size(info.size)}).',
-                  ),
+                  widget.conflict
+                      ? context.t(
+                          'حفظ جهاز آخر نسخة مختلفة في ${widget.when(info.createdAt)} (${widget.size(info.size)}). توقف النسخ من هذا الجهاز حتى لا تضيع.',
+                          'Another device saved a different backup on ${widget.when(info.createdAt)} (${widget.size(info.size)}). Backups from this device are paused so that it is not lost.',
+                        )
+                      : context.t(
+                          'لهذا الحساب نسخة احتياطية من ${widget.when(info.createdAt)} (${widget.size(info.size)}).',
+                          'This account has a backup from ${widget.when(info.createdAt)} (${widget.size(info.size)}).',
+                        ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  context.t(
-                    'اختر ما تريد. لن يُرفع شيء من هذا الجهاز قبل اختيارك.',
-                    'Choose what to do. Nothing is uploaded from this device until you choose.',
-                  ),
+                  widget.conflict
+                      ? context.t(
+                          'اختر أي البيانات تبقى؛ الأخرى تُستبدل. للاحتفاظ ببيانات هذا الجهاز أيضاً، احفظها أولاً في ملف نسخة احتياطية (في الأسفل).',
+                          "Choose which data to keep; the other is replaced. To keep a copy of this device's data as well, save a backup file first (below).",
+                        )
+                      : context.t(
+                          'اختر ما تريد. لن يُرفع شيء من هذا الجهاز قبل اختيارك.',
+                          'Choose what to do. Nothing is uploaded from this device until you choose.',
+                        ),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),

@@ -12,7 +12,17 @@ import '../../pdf/pdf_engine.dart';
 import '../domain/document.dart';
 import 'thumbnail_service.dart';
 
-enum ImportFailure { notPdf, corrupt, empty, passwordCancelled, tooLarge, io }
+enum ImportFailure {
+  notPdf,
+  corrupt,
+  empty,
+  passwordCancelled,
+  tooLarge,
+  io,
+
+  /// Not the file the book was imported from (see [PdfImporter.relink]).
+  differentFile,
+}
 
 class ImportException implements Exception {
   const ImportException(this.failure, [this.detail]);
@@ -59,40 +69,14 @@ class PdfImporter {
     int? sizeHint,
     PasswordPrompt? passwordPrompt,
   }) async {
-    if (sizeHint != null && sizeHint > maxBytes) {
-      throw const ImportException(ImportFailure.tooLarge);
-    }
-    await storage.ensureDirs();
-    final temp = File(
-      p.join(
-        storage.incomingDir.path,
-        '${DateTime.now().microsecondsSinceEpoch}.part',
-      ),
-    );
-
-    final String hash;
-    final int size;
-    try {
-      (hash, size) = await _copyAndHash(bytes, temp);
-    } on ImportException {
-      await _deleteQuietly(temp);
-      rethrow;
-    } catch (e) {
-      await _deleteQuietly(temp);
-      throw ImportException(ImportFailure.io, e);
-    }
-
+    final (temp, hash, size) = await _receive(bytes, sizeHint);
     try {
       final existing = await db.documentByHash(hash);
       final target = File(storage.absolute(storage.relativePdfPath(hash)));
       if (existing != null) {
         // Same content: reuse the row. Repair the private copy if it went
-        // missing (e.g. cleared app storage but kept the database).
-        if (!await target.exists()) {
-          await temp.rename(target.path);
-        } else {
-          await _deleteQuietly(temp);
-        }
+        // missing (e.g. after restoring a backup without PDFs).
+        await _repair(existing, temp);
         return ImportResult(existing.id, alreadyInLibrary: true);
       }
 
@@ -127,6 +111,67 @@ class PdfImporter {
       return ImportResult(id, alreadyInLibrary: false);
     } finally {
       await _deleteQuietly(temp);
+    }
+  }
+
+  /// Puts back the missing private copy of the book [documentId] from the
+  /// same PDF. Its ink, notes and bookmarks are untouched. Any other file
+  /// is refused ([ImportFailure.differentFile]) and changes nothing: the
+  /// ink would not match its pages.
+  Future<void> relink({
+    required int documentId,
+    required Stream<List<int>> bytes,
+    int? sizeHint,
+  }) async {
+    final (temp, hash, _) = await _receive(bytes, sizeHint);
+    try {
+      final doc = await db.documentById(documentId);
+      if (doc == null || doc.contentHash != hash) {
+        throw const ImportException(ImportFailure.differentFile);
+      }
+      await _repair(doc, temp);
+    } on FileSystemException catch (e) {
+      throw ImportException(ImportFailure.io, e);
+    } finally {
+      await _deleteQuietly(temp);
+    }
+  }
+
+  /// Makes [temp] (the same content) the private copy of [doc] if that is
+  /// missing.
+  Future<void> _repair(DocumentRow doc, File temp) async {
+    final target = File(storage.absolute(doc.filePath));
+    if (await target.exists()) return;
+    await temp.rename(target.path);
+    if (!doc.encrypted) {
+      unawaited(thumbnails.ensure(doc.contentHash, target.path));
+    }
+  }
+
+  /// Copies [bytes] to a temporary file; returns it with its hash and size.
+  Future<(File, String, int)> _receive(
+    Stream<List<int>> bytes,
+    int? sizeHint,
+  ) async {
+    if (sizeHint != null && sizeHint > maxBytes) {
+      throw const ImportException(ImportFailure.tooLarge);
+    }
+    await storage.ensureDirs();
+    final temp = File(
+      p.join(
+        storage.incomingDir.path,
+        '${DateTime.now().microsecondsSinceEpoch}.part',
+      ),
+    );
+    try {
+      final (hash, size) = await _copyAndHash(bytes, temp);
+      return (temp, hash, size);
+    } on ImportException {
+      await _deleteQuietly(temp);
+      rethrow;
+    } catch (e) {
+      await _deleteQuietly(temp);
+      throw ImportException(ImportFailure.io, e);
     }
   }
 
