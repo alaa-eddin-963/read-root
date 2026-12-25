@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../pdf/page_text_cache.dart';
 import '../../settings/data/app_settings.dart';
 import '../data/notes_repository.dart';
 import '../domain/note.dart';
@@ -20,12 +21,14 @@ class NotesLayer extends ConsumerWidget {
     required this.documentId,
     required this.page,
     required this.zoom,
+    required this.texts,
     required this.onOpen,
   });
 
   final int documentId;
   final int page;
   final ValueListenable<double> zoom;
+  final PageTextCache texts;
   final ValueChanged<Note> onOpen;
 
   /// On-screen size of a margin icon, whatever the zoom.
@@ -38,34 +41,43 @@ class NotesLayer extends ConsumerWidget {
     );
     final notes = ref.watch(pageNotesProvider((doc: documentId, page: page)));
     if (!visible || notes.isEmpty) return const SizedBox.shrink();
-    return LayoutBuilder(
-      builder: (context, box) {
-        final size = box.biggest;
-        return ValueListenableBuilder<double>(
-          valueListenable: zoom,
-          builder: (context, z, _) {
-            final icon = iconSize / z;
-            final spots = noteIconSpots(notes, size, icon);
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                IgnorePointer(
-                  child: CustomPaint(
-                    painter: _PassagePainter(notes: notes, zoom: z),
-                  ),
-                ),
-                for (var i = 0; i < notes.length; i++)
-                  Positioned(
-                    left: spots[i].dx,
-                    top: spots[i].dy,
-                    width: icon,
-                    height: icon,
-                    child: _NoteIcon(
-                      note: notes[i],
-                      onTap: () => onOpen(notes[i]),
+    // Icons go outside the page's text, so its area is needed.
+    return FutureBuilder<PageText?>(
+      future: texts.get(page),
+      initialData: texts.peek(page),
+      builder: (context, snapshot) {
+        final text = textBounds(snapshot.data?.charRects ?? const []);
+        return LayoutBuilder(
+          builder: (context, box) {
+            final size = box.biggest;
+            return ValueListenableBuilder<double>(
+              valueListenable: zoom,
+              builder: (context, z, _) {
+                final spots = noteIconSpots(
+                  notes,
+                  size,
+                  iconSize / z,
+                  text: text,
+                );
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    IgnorePointer(
+                      child: CustomPaint(
+                        painter: _PassagePainter(notes: notes, zoom: z),
+                      ),
                     ),
-                  ),
-              ],
+                    for (var i = 0; i < notes.length; i++)
+                      Positioned.fromRect(
+                        rect: spots[i],
+                        child: _NoteIcon(
+                          note: notes[i],
+                          onTap: () => onOpen(notes[i]),
+                        ),
+                      ),
+                  ],
+                );
+              },
             );
           },
         );
