@@ -21,6 +21,14 @@ PDF (> 200 MB), and a non-PDF renamed to `.pdf`.
       Cancelling imports nothing. Reopening asks again (not stored).
 - [ ] Corrupt / non-PDF file: a clear error, nothing added.
 - [ ] Large file: a confirmation, then an import progress message.
+- [ ] "Open with" ReadRoot from Files, WhatsApp, Gmail and Drive: the PDF is
+      imported and opens, both with ReadRoot closed and already running. The
+      same PDF again opens with its ink.
+- [ ] Sharing several PDFs to ReadRoot adds them all to the library.
+- [ ] After that, reopening ReadRoot from the recent apps imports nothing.
+- [ ] Open a PDF from another app while a note is being written: the note is
+      still there after going back.
+- [ ] Import PDF, "Save as" and Google Translate still return to the app.
 - [ ] Sort (recent, title, progress), search by title, rename, finish-by date
       and delete (with confirmation) all work.
 

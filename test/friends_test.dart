@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:read_root/core/utils/app_storage.dart';
 import 'package:read_root/features/backup/data/account_service.dart';
 import 'package:read_root/features/friends/data/friends_providers.dart';
 import 'package:read_root/features/friends/data/friends_store.dart';
@@ -952,6 +954,7 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPrefsProvider.overrideWithValue(prefs!),
+          appStorageProvider.overrideWithValue(AppStorage(Directory('unused'))),
           accountServiceProvider.overrideWithValue(FakeAccounts(account)),
           accountProvider.overrideWith((_) => Stream.value(account)),
           friendsStoreProvider.overrideWithValue(store),
@@ -999,6 +1002,7 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPrefsProvider.overrideWithValue(prefs!),
+          appStorageProvider.overrideWithValue(AppStorage(Directory('unused'))),
           accountServiceProvider.overrideWithValue(FakeAccounts(account)),
           accountProvider.overrideWith((_) => Stream.value(account)),
           friendsStoreProvider.overrideWithValue(store),

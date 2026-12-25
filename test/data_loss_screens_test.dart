@@ -152,7 +152,7 @@ void main() {
             () async => (
               name: pick,
               size: files[pick]!.length,
-              bytes: Stream<List<int>>.value(files[pick]!),
+              open: () => Stream<List<int>>.value(files[pick]!),
             ),
           ),
         ],
