@@ -35,7 +35,8 @@ void main() {
   tearDownAll(() => fixture.close());
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
+    // Test coordinates assume the whole page is on screen.
+    SharedPreferences.setMockInitialValues({'fitMode': PageFitMode.page.index});
     final prefs = await SharedPreferences.getInstance();
     h = ReaderHarness(fixture, AppDatabase(NativeDatabase.memory()), prefs);
   });

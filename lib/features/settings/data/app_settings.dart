@@ -39,7 +39,7 @@ class AppSettings {
     this.eraserMode = EraserMode.partial,
     this.allowFingerDrawing = false,
     this.pressureSensitive = true,
-    this.fitMode = PageFitMode.page,
+    this.fitMode = PageFitMode.width,
     this.annotationsVisible = true,
     this.pageTransition = PageTransitionStyle.stack,
     this.goalPages = 10,
